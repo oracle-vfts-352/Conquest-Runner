@@ -219,6 +219,81 @@ def test_get_reads_the_error_map_written_by_the_worker(repository, client):
     assert record.error == {"code": "LOOP_NOT_CLOSED", "message": "Not a closed loop."}
 
 
+def test_get_converts_numbers_inside_lists_in_the_result(repository, client):
+    repository.create(make_record())
+    item = client.items[(f"CAPTURE#{CAPTURE}", "META")]
+    item["status"] = {"S": SUCCEEDED}
+    item["result"] = {
+        "M": {
+            "scores": {"L": [{"N": "1"}, {"N": "2.5"}]},
+            "points": {
+                "L": [
+                    {"M": {"latitude": {"N": "35.5"}, "longitude": {"N": "135"}}},
+                    {"M": {"latitude": {"N": "35.75"}, "longitude": {"N": "135.25"}}},
+                ]
+            },
+        }
+    }
+
+    record = repository.get(PLAYER, CAPTURE)
+
+    assert record.result == {
+        "scores": [1, 2.5],
+        "points": [
+            {"latitude": 35.5, "longitude": 135},
+            {"latitude": 35.75, "longitude": 135.25},
+        ],
+    }
+    # Only whole numbers become int, so the result can be sent as JSON unchanged.
+    assert isinstance(record.result["scores"][0], int)
+    assert isinstance(record.result["scores"][1], float)
+    assert json.loads(json.dumps(record.result)) == record.result
+
+
+@pytest.mark.parametrize(
+    "wrong_value",
+    [
+        {"S": "not a map"},
+        {"N": "5"},
+        {"BOOL": True},
+        {"L": [{"S": "a list is not a map"}]},
+    ],
+)
+def test_error_that_is_not_a_map_becomes_storage_unavailable(
+    repository, client, wrong_value
+):
+    repository.create(make_record())
+    item = client.items[(f"CAPTURE#{CAPTURE}", "META")]
+    item["status"] = {"S": "REJECTED"}
+    item["error"] = wrong_value
+
+    with pytest.raises(StorageUnavailableError) as raised:
+        repository.get(PLAYER, CAPTURE)
+
+    # The message is generic: it does not repeat anything from the stored item.
+    assert str(raised.value) == "The stored capture could not be read."
+
+
+@pytest.mark.parametrize(
+    "wrong_value",
+    [
+        {"N": "5"},
+        {"BOOL": False},
+        {"L": [{"S": "a list is not a map"}]},
+    ],
+)
+def test_result_that_is_not_a_map_becomes_storage_unavailable(
+    repository, client, wrong_value
+):
+    repository.create(make_record())
+    item = client.items[(f"CAPTURE#{CAPTURE}", "META")]
+    item["status"] = {"S": SUCCEEDED}
+    item["result"] = wrong_value
+
+    with pytest.raises(StorageUnavailableError):
+        repository.get(PLAYER, CAPTURE)
+
+
 @pytest.mark.parametrize(
     "damage",
     [
