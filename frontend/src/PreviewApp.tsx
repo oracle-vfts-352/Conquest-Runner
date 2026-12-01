@@ -1,3 +1,6 @@
+import PersonalProfile from "./components/PersonalProfile";
+import RunResult from "./components/RunResult";
+import ActiveRun from "./components/ActiveRun";
 import conquestLogo from "./assets/conquest-logo.png";
 import GameDashboard from "./components/GameDashboard";
 import PlayerSettings, {
@@ -20,12 +23,16 @@ type Page =
   | "leaderboard"
   | "history"
   | "achievements"
-  | "profile";
+  | "profile"
+  | "running"
+  | "result"
+  | "managePlayers";
 
 
 export default function PreviewApp() {
   const [page, setPage] = useState<Page>("game");
   const [showConfirm, setShowConfirm] = useState(false);
+  const [runSeconds, setRunSeconds] = useState(0);
 
   const [players, setPlayers] = useState<ProfilePlayer[]>(
     mockLeaderboard
@@ -48,8 +55,7 @@ const currentRank = currentPlayer
 
 
   return (
-  <main className="flex min-h-screen flex-col items-center gap-8 bg-[#071426] p-4 text-white sm:p-6">
-
+    <main className="liquid-background flex min-h-screen flex-col items-center gap-4 p-4 pb-[calc(100px+env(safe-area-inset-bottom))] text-white md:gap-8 md:p-6">
     
 
 <img
@@ -61,12 +67,12 @@ const currentRank = currentPlayer
 
 
       
-
+{page !== "running" && page !== "result" && (
 <nav
   aria-label="Main navigation"
-  className="w-full max-w-7xl rounded-2xl border border-[#35516E] bg-[#0A1B31] p-3 shadow-[0_8px_25px_#07142630]"
+  className="liquid-glass fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 rounded-[28px] p-2 md:static md:w-full md:max-w-7xl md:p-3"
 >
-  <div className="grid grid-cols-5 gap-1 sm:gap-3">
+    <div className="grid grid-cols-5 gap-1 sm:gap-3">
     {(
       [
         { id: "game", label: "MAP", icon: "📍" },
@@ -81,11 +87,11 @@ const currentRank = currentPlayer
         type="button"
         onClick={() => setPage(item.id)}
         aria-current={page === item.id ? "page" : undefined}
-        className={`flex min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-3 text-center transition-all sm:px-3 ${
-          page === item.id
-            ? "bg-lime-400/10 text-lime-400 ring-1 ring-lime-400"
-            : "text-slate-300 hover:bg-[#19324D] hover:text-white"
-        }`}
+        className={`liquid-nav-item flex min-w-0 flex-col items-center gap-1 rounded-[22px] px-1 py-3 text-center sm:px-3 ${
+  page === item.id
+    ? "liquid-nav-active"
+    : "text-slate-300 hover:text-white"
+}`}
       >
         <span aria-hidden="true" className="text-xl">
           {item.icon}
@@ -98,12 +104,25 @@ const currentRank = currentPlayer
     ))}
   </div>
 </nav>
+)}
 
 
 
 
-{page === "game" ? (
-  <GameDashboard
+{page === "running" ? (
+  <ActiveRun
+    onFinish={(seconds) => {
+      setRunSeconds(seconds);
+      setPage("result");
+    }}
+    onCancel={() => setPage("game")}
+  />
+) : page === "result" ? (
+  <RunResult
+    seconds={runSeconds}
+    onBack={() => setPage("game")}
+  />
+) : page === "game" ? ( <GameDashboard
     player={currentPlayer}
     rank={currentRank}
     onStartRun={() => setShowConfirm(true)}
@@ -120,21 +139,47 @@ const currentRank = currentPlayer
 
 ) : page === "achievements" ? (
   <Achievements achievements={mockAchievements} />
-) : (
-  <PlayerSettings
-    players={players}
-    onChange={setPlayers}
+) : page === "profile" ? (
+  <PersonalProfile
+    player={currentPlayer}
+    rank={currentRank}
+    onSave={(updatedPlayer) => {
+      setPlayers((previous) =>
+        previous.map((player) =>
+          player.id === updatedPlayer.id
+            ? updatedPlayer
+            : player
+        )
+      );
+    }}
+    onAchievements={() => setPage("achievements")}
+    onManagePlayers={() => setPage("managePlayers")}
   />
+) : (
+  <div className="w-full max-w-3xl space-y-4">
+    <button
+      type="button"
+      onClick={() => setPage("profile")}
+      className="rounded-xl border border-[#35516E] px-4 py-3 font-bold text-lime-400"
+    >
+      ← BACK TO PROFILE
+    </button>
+
+    <PlayerSettings
+      players={players}
+      onChange={setPlayers}
+    />
+  </div>
 )}
 
     <ConfirmationDialog
-      open={showConfirm}
-      onCancel={() => setShowConfirm(false)}
-      onConfirm={() => {
-      setShowConfirm(false);
-        alert("UI Preview only — GPS has not started.");
-     }}
-/>  
+  open={showConfirm}
+  onCancel={() => setShowConfirm(false)}
+  onConfirm={() => {
+    setShowConfirm(false);
+    setPage("running");
+  }}
+/>
     </main>
   );
 }

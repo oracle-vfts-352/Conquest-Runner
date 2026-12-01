@@ -111,3 +111,81 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+
+/* Liquid Glass UI */
+
+.liquid-glass {
+  background: rgba(255, 255, 255, 0.025);
+
+  backdrop-filter: blur(4px) saturate(200%);
+  -webkit-backdrop-filter: blur(4px) saturate(200%);
+
+  border: 1px solid rgba(255, 255, 255, 0.35);
+
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -2px 3px rgba(255, 255, 255, 0.15),
+    inset 2px 0 4px rgba(255, 255, 255, 0.1),
+    0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.liquid-nav-active {
+  background: rgba(255, 255, 255, 0.06);
+
+  color: #bef264;
+
+  border-radius: 22px;
+
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.1),
+    0 0 12px rgba(163, 230, 53, 0.08);
+}
+
+.liquid-nav-item {
+  position: relative;
+  transition:
+    transform 0.25s ease,
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.liquid-nav-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.liquid-nav-item:active {
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-nav-item {
+    transition: none;
+  }
+
+  .liquid-nav-item:active {
+    transform: none;
+  }
+}
+
+.liquid-background {
+  background:
+    radial-gradient(
+      ellipse at 10% 20%,
+      rgba(34, 211, 238, 0.18),
+      transparent 45%
+    ),
+    radial-gradient(
+      ellipse at 90% 70%,
+      rgba(163, 230, 53, 0.15),
+      transparent 45%
+    ),
+    radial-gradient(
+      ellipse at 50% 100%,
+      rgba(59, 130, 246, 0.25),
+      transparent 50%
+    ),
+    #071426;
+
+  background-attachment: fixed;
+}
