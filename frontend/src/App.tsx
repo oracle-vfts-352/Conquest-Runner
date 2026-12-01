@@ -1,121 +1,79 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useMemo } from 'react'
+import MapView from './features/map/MapView'
+import { routeToLineFeature } from './features/recording/routeGeoJson'
+import { calculateRouteDistanceMeters } from './features/recording/routeMetrics'
+import { useRouteRecorder } from './features/recording/useRouteRecorder'
 import './App.css'
 
+const DEFAULT_CENTER: readonly [number, number] = [135.1955, 34.6901]
+
+function formatDistance(meters: number): string {
+  return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const recorder = useRouteRecorder()
+  const route = recorder.route
+  const routeLines = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: route && route.samples.length >= 2
+        ? [routeToLineFeature(route, recorder.status === 'recording' ? 'recording' : 'preview')]
+        : [],
+    }),
+    [route, recorder.status],
+  )
+  const center: readonly [number, number] = recorder.latestSample
+    ? [recorder.latestSample.longitude, recorder.latestSample.latitude]
+    : DEFAULT_CENTER
+  const distance = route ? calculateRouteDistanceMeters(route.samples) : 0
+  const isRecording = recorder.status === 'recording' || recorder.status === 'requesting-permission'
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
+    <main className="app-shell">
+      <header className="app-header">
         <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+          <p className="app-eyebrow">RUN · CAPTURE · CONQUER</p>
+          <h1>ConquestRunner</h1>
+          <p className="app-subtitle">走ったルートを記録して、地図上の陣地を獲得しよう。</p>
+        </div>
+        <div className="app-distance" aria-live="polite">
+          <span>今回の距離</span>
+          <strong>{formatDistance(distance)}</strong>
+        </div>
+      </header>
+
+      <section className="map-panel" aria-label="ランニングマップ">
+        <MapView center={center} zoom={15} routeLines={routeLines} activePosition={recorder.latestSample} />
+      </section>
+
+      <section className="recording-panel" aria-label="GPS記録">
+        <div className="recording-copy">
+          <h2>{isRecording ? 'ランニングを記録中' : 'ランニング記録'}</h2>
+          <p role="status">
+            {recorder.status === 'recording'
+              ? `${route?.samples.length ?? 0} 件のGPSポイントを記録中`
+              : recorder.status === 'requesting-permission'
+                ? '位置情報の許可を待っています…'
+                : recorder.status === 'stopped'
+                  ? '記録を停止しました。ルートを確認できます。'
+                  : '準備ができたら記録を開始してください。'}
           </p>
+          {recorder.error ? <p className="recording-error" role="alert">{recorder.error.message}</p> : null}
+          {recorder.warning ? <p className="recording-warning">{recorder.warning}</p> : null}
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
+        <div className="recording-actions">
+          {isRecording ? (
+            <button className="action-button action-button--stop" type="button" onClick={recorder.stop}>記録を停止</button>
+          ) : (
+            <button className="action-button" type="button" onClick={recorder.start}>
+              {recorder.status === 'stopped' || recorder.status === 'error' ? '新しく記録' : '記録を開始'}
+            </button>
+          )}
+          {route ? <button className="action-button action-button--secondary" type="button" onClick={recorder.discard}>記録を破棄</button> : null}
         </div>
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
