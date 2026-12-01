@@ -25,30 +25,10 @@ type AchievementsProps = {
 type Filter = "all" | AchievementCategory;
 
 const categories = [
-  {
-    id: "distance",
-    label: "DISTANCE",
-    icon: "🏃",
-    color: "bg-teal-300",
-  },
-  {
-    id: "territory",
-    label: "TERRITORY",
-    icon: "🚩",
-    color: "bg-pink-300",
-  },
-  {
-    id: "consistency",
-    label: "CONSISTENCY",
-    icon: "📅",
-    color: "bg-yellow-300",
-  },
-  {
-    id: "ranking",
-    label: "RANKING",
-    icon: "👑",
-    color: "bg-purple-300",
-  },
+  { id: "distance", label: "DISTANCE", icon: "🏃" },
+  { id: "territory", label: "TERRITORY", icon: "🚩" },
+  { id: "consistency", label: "CONSISTENCY", icon: "📅" },
+  { id: "ranking", label: "RANKING", icon: "👑" },
 ] as const;
 
 function isUnlocked(achievement: Achievement) {
@@ -89,42 +69,38 @@ export default function Achievements({
         );
 
   return (
-    <section className="w-full max-w-5xl space-y-6 border-[3px] border-black bg-white p-4 text-black shadow-[6px_6px_0_#111] sm:p-6">
-
-      {/* HEADER */}
-      <div className="flex flex-wrap items-center gap-4">
-        <span
+    <section className="w-full max-w-5xl space-y-6 rounded-2xl border border-cyan-300/60 bg-gradient-to-br from-[#0D3037] via-[#0B2031] to-[#061421] p-5 text-white shadow-[0_0_24px_#22D3EE22] sm:p-8">
+      <header className="flex flex-wrap items-center gap-4">
+        <div
           aria-hidden="true"
-          className="flex h-14 w-14 items-center justify-center border-[3px] border-black bg-yellow-300 text-3xl"
+          className="flex h-16 w-16 items-center justify-center rounded-xl border border-lime-400 bg-lime-400/10 text-4xl shadow-[0_0_18px_#A3FF1230]"
         >
           🏅
-        </span>
+        </div>
 
         <div>
-          <h2 className="text-2xl font-black sm:text-3xl">
-            ACHIEVEMENTS
+          <h2 className="text-2xl font-black text-lime-400 sm:text-3xl">
+            NEON BADGES TEST
           </h2>
-          <p className="text-sm text-gray-600">
-            Complete challenges and collect badges!
+          <p className="text-sm text-slate-300">
+            Your achievements and milestones.
           </p>
         </div>
-      </div>
+      </header>
 
-      <p className="text-xs text-gray-600">
+      <p className="text-xs text-slate-400">
         Preview progress — achievement rules are not yet
         connected to the game backend.
       </p>
 
-      {/* OVERALL PROGRESS */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-
-        <div className="border-[3px] border-black bg-teal-300 p-4 shadow-[4px_4px_0_#111]">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-black">
+      {/* Overall progress */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="rounded-xl border border-lime-400 bg-gradient-to-r from-[#16432F] to-[#0B2B32] p-5 shadow-[0_0_18px_#A3FF1228]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-white">
               OVERALL PROGRESS
             </h3>
-
-            <span className="font-black">
+            <span className="font-black text-lime-300">
               {unlockedCount} / {achievements.length}
               {" "}
               ({overallPercentage}%)
@@ -137,10 +113,10 @@ export default function Achievements({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={overallPercentage}
-            className="h-5 overflow-hidden border-2 border-black bg-white"
+            className="h-4 overflow-hidden rounded-full bg-[#061421]"
           >
             <div
-              className="h-full bg-pink-400 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-lime-400 transition-all duration-300"
               style={{ width: `${overallPercentage}%` }}
             />
           </div>
@@ -156,17 +132,15 @@ export default function Achievements({
             return (
               <div
                 key={category.id}
-                className={`flex flex-col items-center justify-center border-2 border-black p-2 text-center ${category.color}`}
+                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-cyan-300/50 bg-[#102B3C] p-2 text-center"
               >
-                <span aria-hidden="true" className="text-xl">
+                <span aria-hidden="true" className="text-2xl">
                   {category.icon}
                 </span>
-
-                <span className="text-lg font-black">
+                <span className="text-lg font-black text-cyan-300">
                   {count}
                 </span>
-
-                <span className="break-words text-[9px] font-bold leading-tight sm:text-[11px]">
+                <span className="break-words text-[9px] font-bold text-slate-300 sm:text-[11px]">
                   {category.label}
                 </span>
               </div>
@@ -175,19 +149,19 @@ export default function Achievements({
         </div>
       </div>
 
-      {/* CATEGORY FILTER */}
+      {/* Category filters */}
       <div
         aria-label="Achievement categories"
         className="flex flex-wrap gap-2"
       >
         <button
           type="button"
-          onClick={() => setFilter("all")}
           aria-pressed={filter === "all"}
-          className={`border-2 border-black px-3 py-2 text-xs font-black transition-colors ${
+          onClick={() => setFilter("all")}
+          className={`rounded-full border px-4 py-2 text-xs font-black transition-colors ${
             filter === "all"
-              ? "bg-teal-300"
-              : "bg-white hover:bg-gray-100"
+              ? "border-lime-400 bg-lime-400/15 text-lime-300 shadow-[0_0_12px_#A3FF1230]"
+              : "border-cyan-300/40 bg-[#10283A] text-slate-300 hover:border-cyan-300"
           }`}
         >
           ALL ({achievements.length})
@@ -203,12 +177,12 @@ export default function Achievements({
             <button
               key={category.id}
               type="button"
-              onClick={() => setFilter(category.id)}
               aria-pressed={filter === category.id}
-              className={`border-2 border-black px-3 py-2 text-xs font-black transition-colors ${
+              onClick={() => setFilter(category.id)}
+              className={`rounded-full border px-4 py-2 text-xs font-black transition-colors ${
                 filter === category.id
-                  ? category.color
-                  : "bg-white hover:bg-gray-100"
+                  ? "border-lime-400 bg-lime-400/15 text-lime-300 shadow-[0_0_12px_#A3FF1230]"
+                  : "border-cyan-300/40 bg-[#10283A] text-slate-300 hover:border-cyan-300"
               }`}
             >
               {category.label} ({count})
@@ -217,12 +191,10 @@ export default function Achievements({
         })}
       </div>
 
-      {/* ACHIEVEMENT CARDS */}
+      {/* Achievement cards */}
       {filteredAchievements.length === 0 ? (
-        <div className="border-2 border-dashed border-black p-6 text-center">
-          <p className="font-bold">
-            No achievements found.
-          </p>
+        <div className="rounded-xl border border-dashed border-cyan-300/40 p-7 text-center text-slate-300">
+          No achievements found.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -231,65 +203,70 @@ export default function Achievements({
             const percentage = getPercentage(achievement);
 
             const progress =
-  typeof achievement.progress === "number"
-    ? achievement.progress
-    : 0;
+              typeof achievement.progress === "number"
+                ? achievement.progress
+                : 0;
 
-const target =
-  typeof achievement.target === "number"
-    ? achievement.target
-    : 1;
-
-            const category = categories.find(
-              (item) => item.id === achievement.category
-            );
+            const target =
+              typeof achievement.target === "number"
+                ? achievement.target
+                : 1;
 
             return (
               <article
                 key={achievement.id}
-                className={`flex min-w-0 flex-col gap-4 border-[3px] border-black p-4 shadow-[4px_4px_0_#111] ${
-                  unlocked ? "bg-teal-100" : "bg-gray-50"
+                className={`flex min-w-0 flex-col gap-5 rounded-xl border p-5 transition-all duration-200 hover:-translate-y-1 ${
+                  unlocked
+                    ? "border-lime-400 bg-gradient-to-br from-[#11432E] to-[#082A30] shadow-[0_0_20px_#A3FF1230]"
+                    : "border-cyan-300/40 bg-gradient-to-br from-[#112C3A] to-[#081C2A]"
                 }`}
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-4">
                   <div
                     aria-hidden="true"
-                    className={`flex h-16 w-16 shrink-0 items-center justify-center border-2 border-black text-3xl ${
+                    className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 text-3xl ${
                       unlocked
-                        ? category?.color ?? "bg-yellow-300"
-                        : "bg-gray-200"
+                        ? "border-lime-300 bg-lime-400/10 shadow-[0_0_18px_#A3FF1240]"
+                        : "border-cyan-300/40 bg-[#0D2432]"
                     }`}
                   >
                     {unlocked ? achievement.icon : "🔒"}
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-lg font-black">
-                      {achievement.title}
-                    </p>
+                    <span
+                      className={`inline-block rounded-full border px-3 py-1 text-[10px] font-black ${
+                        unlocked
+                          ? "border-lime-300 text-lime-300"
+                          : "border-cyan-300/50 text-slate-300"
+                      }`}
+                    >
+                      {unlocked ? "UNLOCKED" : "LOCKED"}
+                    </span>
 
-                    <p className="mt-1 text-sm text-gray-700">
+                    <h3 className="mt-2 break-words text-lg font-black text-white">
+                      {achievement.title}
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-300">
                       {achievement.description}
                     </p>
                   </div>
                 </div>
 
-                {/* PROGRESS */}
-                <div className="mt-auto space-y-2">
+                <div className="mt-auto space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-gray-600">
+                    <span className="text-xs font-bold text-slate-400">
                       PROGRESS
                     </span>
 
-                    
-                    <span className="text-xs font-bold">
+                    <span className="text-xs font-bold text-white">
                       {Math.min(progress, target).toLocaleString()}
                       {" / "}
                       {target.toLocaleString()}
                       {" "}
                       {achievement.unit}
                     </span>
-
                   </div>
 
                   <div
@@ -298,31 +275,27 @@ const target =
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={Math.round(percentage)}
-                    className="h-3 overflow-hidden border-2 border-black bg-white"
+                    className="h-3 overflow-hidden rounded-full bg-[#061421]"
                   >
                     <div
-                      className={`h-full transition-all duration-300 ${
+                      className={`h-full rounded-full transition-all duration-300 ${
                         unlocked
-                          ? "bg-green-400"
-                          : "bg-teal-300"
+                          ? "bg-lime-400"
+                          : "bg-gradient-to-r from-cyan-400 to-lime-400"
                       }`}
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
 
-                  <div className="flex justify-end">
-                    <span
-                      className={`border-2 border-black px-3 py-1 text-xs font-black ${
-                        unlocked
-                          ? "bg-green-300"
-                          : "bg-gray-200"
-                      }`}
-                    >
-                      {unlocked
-                        ? "✓ UNLOCKED"
-                        : "🔒 LOCKED"}
-                    </span>
-                  </div>
+                  <p
+                    className={`text-right text-xs font-black ${
+                      unlocked
+                        ? "text-lime-300"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {unlocked ? "✓ UNLOCKED" : "🔒 LOCKED"}
+                  </p>
                 </div>
               </article>
             );
