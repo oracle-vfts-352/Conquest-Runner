@@ -67,6 +67,7 @@ Client ──POST──> API Gateway (JWT authorizer) ──> http_api.handle_re
 | `capture_lambda.py` | Wires everything for Lambda: reads the environment variables, creates AWS clients on the first request, calls `http_api.handle_request` |
 | `errors.py` | Error codes and `ApiError` |
 | `models.py`, `config.py` | `GpsSample` type; limits |
+| `scripts/smoke_test.py` | Smoke test for a **deployed** API (not run on real AWS yet): see `docs/SMOKE_TEST.md`. Not part of the Lambda package |
 | `tests/` | Unit tests. `tests/fakes.py` holds in-memory test fakes |
 
 `handler.py` belongs to the technical lead and is **not changed** in this folder. When it is
@@ -113,7 +114,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Expected result: all tests pass (currently 184).
+Expected result: all tests pass (currently 283).
 
 Lint and format checks (run from `backend/api`, not from the repository root):
 
@@ -121,6 +122,9 @@ Lint and format checks (run from `backend/api`, not from the repository root):
 python -m ruff check .
 python -m ruff format --check .
 ```
+
+After a deployment, `docs/SMOKE_TEST.md` and `scripts/smoke_test.py` check the live API with a test account
+(the token is read from an environment variable and never printed).
 
 Dependencies are kept separate from the worker's:
 `requirements.txt` is what the Lambda needs (`boto3`), `requirements-dev.txt`
