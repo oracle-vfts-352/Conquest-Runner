@@ -18,7 +18,7 @@ The diff below was applied to that template and checked with `cfn-lint` (no find
 | `RedrivePolicy.maxReceiveCount: 5` | The worker allows 3 attempts (`max_attempts` = 3, rule `MAX_ATTEMPTS < maxReceiveCount`), so it marks a capture `FAILED` itself before SQS gives up. |
 | `CaptureDeadLetterQueue` (FIFO, 14 days) | Decision 11: FIFO DLQ approved. Manual procedure: `docs/WORKER_DESIGN_PROPOSAL.md` section 7.3. |
 | `CaptureDeadLetterQueueAlarm` | A message in the DLQ must be visible. No notification target is set (needs an SNS topic: your decision). |
-| `WorkerFunction` (`../backend/worker/`, timeout 60 s, 1024 MB, batch size 1) | Decision 1: batch size 1. Memory is a first guess for Shapely and pyproj: **not measured, verify** (CloudWatch REPORT line). |
+| `WorkerFunction` (`../backend/worker/`, timeout 60 s, 1024 MB, batch size 1) | Decision 1: batch size 1. Memory and timeout are first guesses. Typical local runs used under 100 MB and under 1 s (see `docs/WORKER_DESIGN_PROPOSAL.md`, section 10), but **nothing is measured on Lambda: verify** (CloudWatch REPORT line). |
 | Worker IAM: `GetItem`, `UpdateItem`, `Scan` on the table | The worker uses a conditional update and one `TransactWriteItems` made of updates. `TransactWriteItems` is not an IAM action. `Scan` is only for the MVP territory load. SAM adds the SQS receive and delete permissions for the SQS event (**verify** in the deployed role). |
 | API IAM: add `dynamodb:Scan` | `GET /api/v1/territories` reads the table with a Scan (MVP only). `GET /api/v1/players/me` uses `GetItem`, which is already allowed. |
 | Routes `GET /api/v1/players/me` and `GET /api/v1/territories` (Cognito authorizer) | Implemented in `backend/api/territory_api.py`. They are served by the existing `ApiFunction` through `capture_lambda.py`. CORS needs no change (GET is already allowed). |
@@ -28,7 +28,7 @@ The diff below was applied to that template and checked with `cfn-lint` (no find
 - **The queue is replaced.** An existing standard queue cannot be changed into a FIFO queue, so CloudFormation creates a new one. Messages in the old queue are lost. `CAPTURE_QUEUE_URL` of the API function follows automatically.
 - **Order of rollout.** `sqs_queue.py` works with both queue types, so the code and the template can be deployed in any order.
 - **Packaging (verify).** `backend/worker/requirements.txt` has `shapely`, `pyproj` and `boto3`. `pyproj==3.8.0` needs Python 3.12 or newer (the template uses `python3.13`, which is fine). `sam build` must download Linux wheels, not Windows ones. Check the first build, or use `sam build --use-container`. Consider pinning `numpy` (it is only a dependency of Shapely).
-- **Package size (verify).** Shapely, pyproj and numpy together should fit the 250 MB unzipped limit, but this was not measured.
+- **Package size (verify).** Measured locally: worker code plus Shapely, pyproj, numpy and boto3 are about 127 MB unzipped and 43 MB zipped, below the 250 MB unzipped limit (see `docs/WORKER_DESIGN_PROPOSAL.md`, section 10). The Lambda build itself is not checked.
 - **Region and bounds.** The worker rejects captures outside the provisional Kobe bounds (`backend/worker/validation.py`), so a smoke test must use coordinates near Kobe (about 34.69 N, 135.19 E).
 - **Optional:** `ReservedConcurrentExecutions: 1` on the worker is not needed, because one FIFO message group already means one message at a time.
 

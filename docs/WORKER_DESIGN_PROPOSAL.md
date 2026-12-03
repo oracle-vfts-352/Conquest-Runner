@@ -196,9 +196,9 @@ Test counts: 230 in `backend/worker` (including `test_limits.py` and `test_crs.p
 - A test against real AWS after the SAM template exists, and a deployed smoke test (`docs/TEMPLATE_PROPOSAL.md`, section 3).
 - Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator, after section 10).
 - Replacing the Scan, geometry simplification and the response size cap values.
-- `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it.
+- `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it. All worker tests pass with numpy 2.5.5, the version pip resolved on 2026-12-03 (see "Package and local measurements" in section 10).
 - A Kobe boundary polygon instead of the approximate rectangle (data source, licence and the map member's area are open).
-- Memory and timeout of the worker (60 s, 1024 MB) are first guesses and not measured.
+- Memory and timeout of the worker (60 s, 1024 MB) were measured only on a local machine (section 10); they are not measured on Lambda.
 
 ## 10. Worker deployment requirements (for the SAM template)
 
@@ -213,8 +213,8 @@ These are the final requirements of the worker as implemented. `docs/TEMPLATE_PR
 | Runtime | Python 3.13 (`pyproj==3.8.0` needs Python 3.12 or newer) |
 | Environment variable | `CAPTURES_TABLE_NAME` (the same table as the API). No other variable. Missing variable: the handler fails and the message is retried. |
 | Event source | SQS, the FIFO capture queue, `BatchSize: 1`. `ReportBatchItemFailures` is **not** needed: a message is kept by failing the invocation. |
-| Timeout | 60 s (first guess, not measured) |
-| Memory | 1024 MB (first guess for Shapely and pyproj, not measured) |
+| Timeout | 60 s (first guess; local run times are below 1 s, see "Package and local measurements"; not measured on Lambda) |
+| Memory | 1024 MB (first guess; the local peak was under 100 MB with up to 5,000 owners of 100 vertices each and about 200 MB with 400 vertices each, see "Package and local measurements"; not measured on Lambda) |
 | Concurrency | No reserved concurrency needed: one FIFO message group means one message at a time. |
 | Logging | Only fixed words and the capture id. Never routes or coordinates. |
 
@@ -242,3 +242,13 @@ These are the final requirements of the worker as implemented. `docs/TEMPLATE_PR
 - One DynamoDB transaction allows 100 actions and 4 MB. One capture writes one action per changed territory plus one for the capture record. With at most 90 other owners affected, that is at most 92 actions. `WorkerConfig` refuses a `max_victims` above 98.
 - The worker also refuses a capture whose geometry data (plus overhead) exceeds 3.5 MB: it is `REJECTED` with `TOO_MANY_AFFECTED_TERRITORIES` and nothing is changed. A single territory above about 300 KB makes the capture `FAILED` (`CAPTURE_PROCESSING_FAILED`).
 - A conflict (another worker changed a territory) or a lost lease keeps the message for another attempt; nothing is written.
+
+**Package and local measurements (2026-12-03, on a Linux x86_64 test machine, not on Lambda)**
+
+- **Wheels.** `pip install --only-binary=:all: --python-version 3.13 --platform manylinux_2_28_<arch>` finds ready-made wheels for both `x86_64` and `aarch64`: `shapely==2.2.0`, `pyproj==3.8.0`, `numpy==2.5.5` (resolved, not pinned) and `boto3==1.43.124`. They are tagged `manylinux_2_28`, so the runtime needs glibc 2.28 or newer (the Lambda Python 3.13 runtime should have it: verify on the first deployment).
+- **Package size.** Worker code plus these dependencies: about 127 MB unzipped and 43 MB zipped for `x86_64` (128 MB and 43 MB for `aarch64`). The limit is 250 MB unzipped. The 50 MB zipped limit applies to a direct upload only; SAM uploads the package through S3. Largest parts: numpy 53 MB (with its libraries), pyproj 34 MB, botocore 29 MB.
+- **Isolated import.** The package folder alone (no other site-packages) imports `handler` and the three libraries. All 230 worker tests pass against exactly these versions.
+- **Time and memory (no DynamoDB network time).** One capture through `WorkerService.handle` with the in-memory store, where territories go through the real gzip GeoJSON codec: a 200-sample route about 20 ms; a 1,000-sample route with 10 affected owners about 60 ms; a 10,000-sample route (the API maximum, 226 KiB message) about 0.6 s; a capture that takes land from 90 owners about 35 ms. Importing the worker code with Shapely, pyproj and numpy takes about 0.16 s. Peak process memory was 55-68 MB in these cases (without the boto3 client and the Lambda runtime).
+- **Effect of the Scan.** Every capture loads all territories. Decoding alone costs 0.3-0.9 ms per owner: 1,000 owners with 100 vertices about 0.35 s; 5,000 owners with 100 vertices about 1.4 s (6 MiB); 5,000 owners with 400 vertices about 4.5 s (23 MiB, peak memory about 200 MB). The DynamoDB Scan reads 1 MB per page, so 23 MiB is about 23 requests, and their time is not included. This is fine for the MVP (a small number of players). With thousands of owners the Scan should be replaced by a bounding-box lookup.
+- **Lambda CPU.** Lambda gives CPU in proportion to memory (about 0.6 vCPU at 1024 MB), so expect run times up to about twice those above. Read the real values from the CloudWatch REPORT line (duration and max memory used) after the first deployment, then adjust the timeout and the memory.
+- The scripts used for these numbers are not part of the repository.
