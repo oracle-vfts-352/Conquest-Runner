@@ -2,7 +2,7 @@
 
 Status: **proposal; decisions of 2026-12-02 recorded in section 7; worker not finished.**
 Author: Sein Min Htet (BE: API layer, proposed worker owner)
-Date: 2026-12-02
+Date: 2026-12-02 (updated 2026-12-03: sections 7.2, 7.3 and 9)
 Reviews: `Decisions.md` (MVP Game Rules & Capture Worker Decisions, 2026-12-02)
 
 This document raises technical concerns and proposes options. It does **not** change any game rule. Every item marked **DECISION** needs the coordinator's answer before implementation.
@@ -122,12 +122,26 @@ The schedule is tight. If time runs short, keep the single FIFO group and the on
 
 ### 7.2 Public colour index
 
-The colour index is computed from the owner id (a hash modulo the palette size), so nothing is stored. Two players can share a colour; the frontend uses `isMine` to separate the player's own land.
+The worker creates a random `publicId` when an owner's territory item is first written. The colour index (0 to 11) is a hash of that `publicId` modulo the palette size and is stored on the item, so it stays stable. Neither value is derived from the Cognito `sub`. Two players can share a colour; the frontend uses `isMine` to separate the player's own land.
 
 ### 7.3 Failure handling
 
 - The worker marks a capture `FAILED` itself on its last allowed attempt (`MAX_ATTEMPTS < maxReceiveCount`).
-- A hard crash (timeout, out of memory) or a message in the DLQ leaves the capture `PENDING`. Manual procedure (to be written and tested): read the DLQ message, take the `captureId`, check the capture item, and mark it `FAILED` with a conditional update (only if the status is still not final). An alarm on the DLQ depth is recommended so this is observable.
+- A hard crash (timeout, out of memory) leaves the capture `PROCESSING` with an expired lease (or `PENDING` if it was never claimed). SQS delivers the message again and the next attempt takes the capture over. Only when the message has been received `maxReceiveCount` times does it move to the DLQ, and then the capture can still be `PENDING` or `PROCESSING`, which a client would see as "still working" forever. That is the case that needs the manual procedure below.
+- An alarm on the DLQ depth (`ApproximateNumberOfMessagesVisible` greater than 0) is recommended, so the problem is observable. (Not finished: the alarm belongs to `template.yaml`.)
+
+**Manual DLQ procedure (not finished: written down, never run against real AWS):**
+
+1. Read the DLQ message. Take only the `captureId` from the body. Never copy the route (`route.data`) into a ticket, chat or log: it holds GPS data.
+2. Read the capture item (`PK = CAPTURE#<captureId>`, `SK = META`). If the status is already `SUCCEEDED`, `REJECTED` or `FAILED`, do nothing except delete the DLQ message.
+3. Otherwise decide: if the cause was a temporary problem that is now fixed, redrive the message to the main queue (SQS "start DLQ redrive"). The worker takes over the capture again, because the lease has expired.
+4. If the message can never succeed, mark the capture `FAILED` with one conditional update, then delete the DLQ message:
+   - `UpdateExpression`: `SET #s = :failed, #e = :error, updatedAt = :now REMOVE leaseExpiresAt`
+   - `ConditionExpression`: `#s IN (:pending, :processing)`
+   - names: `#s` = `status`, `#e` = `error`
+   - values: `:failed` = `FAILED`, `:pending` = `PENDING`, `:processing` = `PROCESSING`, `:error` = `{code: "CAPTURE_PROCESSING_FAILED", message: "The capture could not be processed."}`, `:now` = the time as `2026-12-03T01:00:00Z`.
+   The condition keeps a worker result that arrived in the meantime. This is the same write the worker makes when it gives up (`finish_capture` in `backend/worker/storage.py`).
+5. Check that `GET /api/v1/captures/<captureId>` now shows `FAILED` for the player.
 
 ## 8. IAM actions (least privilege)
 
@@ -142,3 +156,30 @@ Resource for all DynamoDB actions: the table ARN only (no index is used in this 
 | Worker Lambda | `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Scan`; SQS: `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the FIFO queue; CloudWatch Logs |
 
 Notes: no `Scan` is needed if the implementation later queries by key. `ConditionCheckItem` is added only if a transaction checks an item it does not update. These lists are for review; the final lists must match the code at integration time.
+
+## 9. Implementation status (2026-12-03)
+
+Code on `feature/backend-api`, tested only with in-memory fakes and fake AWS clients. **Nothing has been run against real AWS or DynamoDB.**
+
+| Area | Files | Status |
+|---|---|---|
+| Geometry and route validation | `territory.py`, `validation.py` | Implemented. CRS EPSG:6673 and the Kobe bounds are PROVISIONAL |
+| Message reading | `messages.py` | Implemented: strict, size-capped gzip and base64, schema version 1 |
+| Decision logic | `service.py`, `ports.py`, `config.py` | Implemented: claim, lease, attempt limit, stale-worker protection, result in one transaction |
+| DynamoDB | `storage.py`, `geometry_codec.py` | Implemented. Request shapes checked by tests only. Territories are loaded with a Scan (MVP size only) |
+| Lambda entry | `handler.py` | Implemented. Any temporary failure keeps the message (the invocation fails and SQS retries) |
+| API reads | `backend/api/territory_api.py`, `territory_repository.py` | Implemented: `GET /territories`, `GET /players/me`. No simplification yet |
+
+Test counts: 192 in `backend/worker`, 257 in `backend/api`.
+
+**Stored territory item (one per owner):** `PK = TERRITORY#<ownerId>`, `SK = STATE`, `ownerId`, `publicId`, `colorIndex`, `areaM2`, `version`, `updatedAt`, `geometry` (gzip GeoJSON, removed when nothing is left), `minLon`, `minLat`, `maxLon`, `maxLat`. This differs from the fragment and H3 draft in `DATA_MODEL.md`. Recommendation: keep one item per owner for the MVP; revisit if the 400 KB item limit or the Scan becomes a problem. **Decision needed from the coordinator.**
+
+**Flow of one message:** read the message, load the capture, stop if it is final, check the attempt limit, claim it with a lease, validate the route, load the territories, apply the capture, write all territory changes and the capture result in one transaction. A loop that gains no land finishes as `SUCCEEDED` with `capturedAreaM2: 0` (proposal, needs confirmation).
+
+**Not finished:**
+- Real DynamoDB test (for example DynamoDB Local) and a deployed smoke test.
+- `sqs_queue.py` must send `MessageGroupId = world` and `MessageDeduplicationId = captureId` once the FIFO queue exists in `template.yaml`.
+- Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator).
+- Replacing the Scan, geometry simplification and the response size cap values.
+- `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it.
+- `GAME_RULES.md` still says 30 m for loop closure; the code uses 50 m as decided.
