@@ -5,6 +5,8 @@ Author: Sein Min Htet (API layer, worker)
 Date: 2026-12-03
 Base: `infrastructure/template.yaml` on `feature/api-health-check` (commit `44ffa14`). `main` has an empty file.
 
+The final worker requirements (handler, environment variable, timeout, IAM, transaction limits) are in `docs/WORKER_DESIGN_PROPOSAL.md` section 10.
+
 The diff below was applied to that template and checked with `cfn-lint` (no findings). **It has never been deployed.** Everything marked "verify" must be checked on the first deployment.
 
 ## 1. What the diff adds and why

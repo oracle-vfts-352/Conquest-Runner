@@ -32,7 +32,7 @@ These are initial configurable MVP values. They must be tested with synthetic ro
 | Minimum elapsed time | 60 seconds |
 | Maximum gap between consecutive GPS samples | 30 seconds |
 | Maximum accepted GPS accuracy radius | 50 m |
-| Maximum start/end separation | 30 m |
+| Maximum start/end separation | 50 m |
 | Minimum capture polygon area | 1,000 m² |
 | Maximum sustained plausible running speed | 8 m/s |
 | Maximum coordinate samples per submission | 10,000 |

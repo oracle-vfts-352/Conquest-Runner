@@ -117,7 +117,8 @@ The schedule is tight. If time runs short, keep the single FIFO group and the on
 
 ### 7.1 Geometry facts measured while implementing
 
-- Projection: JGD2011 / Japan Plane Rectangular CS V (EPSG:6673) differs from a geodesic area calculation by at most 0.014% over Kobe in the points checked; UTM 53N differs by about 0.08%. Proposed: EPSG:6673. **Please confirm** the CRS and the exact supported bounds. The bounds in the code (134.85 to 135.45 E, 34.50 to 35.05 N) are a PROVISIONAL rough box.
+- Projection: JGD2011 / Japan Plane Rectangular CS V (EPSG:6673), accepted for the MVP on 2026-12-03. Definition: projected CRS in metres, Japan Plane Rectangular zone V, datum JGD2011 (ellipsoid GRS80); the code always uses longitude/latitude order (`always_xy`). Over Kobe it differs from a geodesic area calculation by at most 0.0145% in the points checked (squares of 0.001, 0.01 and 0.1 degrees at the corners and the centre of the supported area); UTM 53N differs by up to 0.0798%. The check is a test: `backend/worker/tests/test_crs.py` fails above 0.05% and also checks the CRS name, unit and area of use.
+- Supported area: the rectangle in `validation.py` (134.85 to 135.45 E, 34.50 to 35.05 N) is an **approximation** of Kobe. It is not the municipal boundary and must not be called that. A boundary polygon is preferred if feasible: it needs a boundary data source with a licence we can use, and agreement with the map member on the area the map shows. Only the function `_inside` in `validation.py` would change.
 - Snapping results to a precision grid creates overlaps between owners along slanted edges. Worst overlap in 8 random runs of 150 captures: 12.6 m2 at 0.1 m, 1.1 m2 at 0.01 m, 0.09 m2 at 0.001 m, and 0 without snapping. Recommendation: **no snapping** (grid stays configurable, default 0). Pieces below a minimum area (PROVISIONAL 0.5 m2) are dropped, and every result is validated again. The sliver limit needs real GPS data before it is final.
 
 ### 7.2 Public colour index
@@ -143,6 +144,21 @@ The worker creates a random `publicId` when an owner's territory item is first w
    The condition keeps a worker result that arrived in the meantime. This is the same write the worker makes when it gives up (`finish_capture` in `backend/worker/storage.py`).
 5. Check that `GET /api/v1/captures/<captureId>` now shows `FAILED` for the player.
 
+### 7.4 Coordinator decisions of 2026-12-03 (recorded)
+
+| # | Decision |
+|---|---|
+| 1 | One territory item per owner for the MVP. No fragments or H3. |
+| 2 | A capture that gains no land is `SUCCEEDED` with `capturedAreaM2: 0`. |
+| 3 | Random, stable public feature id. No Cognito `sub` and no internal player id is exposed. |
+| 4 | `playerId` is omitted from `GET /api/v1/players/me`. |
+| 5 | No snapping to a precision grid, because snapping created overlaps in tests. |
+| 6 | The rejection codes `OUTSIDE_SUPPORTED_AREA`, `SPEED_NOT_PLAUSIBLE` and `TOO_MANY_AFFECTED_TERRITORIES` are accepted. |
+| 7 | EPSG:6673 for the MVP; document the CRS definition and keep the Kobe area-error test (7.1). |
+| 8 | The supported area is an approximate rectangle; a Kobe boundary polygon is preferred if feasible, decided together with the map member. |
+| 9 | `GAME_RULES.md`: loop closure 30 m changed to 50 m (done). |
+| 10 | Keep PR #2 a Draft until the AWS integration and review are complete. The coordinator writes the SAM template after section 10 below is documented. |
+
 ## 8. IAM actions (least privilege)
 
 `TransactWriteItems` is not an IAM action. A transaction needs the permission of each operation inside it (`dynamodb:UpdateItem`, `dynamodb:PutItem`, `dynamodb:DeleteItem`, `dynamodb:ConditionCheckItem`). The worker design uses only updates, so it does not need `PutItem` or `DeleteItem`.
@@ -159,27 +175,70 @@ Notes: no `Scan` is needed if the implementation later queries by key. `Conditio
 
 ## 9. Implementation status (2026-12-03)
 
-Code on `feature/backend-api`, tested only with in-memory fakes and fake AWS clients. **Nothing has been run against real AWS or DynamoDB.**
+Code on `feature/backend-api`, tested with in-memory fakes and fake AWS clients, and checked once against **DynamoDB Local 3.3.2** on a developer computer (fake data, 26 checks passed: submit, retry, worker transaction, overlap handling, duplicate delivery, territory and player reads, privacy). **Nothing has been run against real AWS** (IAM, SQS FIFO, Lambda limits, throttling, deployment are not checked).
 
 | Area | Files | Status |
 |---|---|---|
-| Geometry and route validation | `territory.py`, `validation.py` | Implemented. CRS EPSG:6673 and the Kobe bounds are PROVISIONAL |
+| Geometry and route validation | `territory.py`, `validation.py` | Implemented. EPSG:6673 accepted; the Kobe rectangle is an approximation (see 7.1) |
 | Message reading | `messages.py` | Implemented: strict, size-capped gzip and base64, schema version 1 |
 | Decision logic | `service.py`, `ports.py`, `config.py` | Implemented: claim, lease, attempt limit, stale-worker protection, result in one transaction |
-| DynamoDB | `storage.py`, `geometry_codec.py` | Implemented. Request shapes checked by tests only. Territories are loaded with a Scan (MVP size only) |
+| DynamoDB | `storage.py`, `geometry_codec.py` | Implemented. Request shapes checked by tests and the flow by DynamoDB Local. One transaction holds at most 100 actions (see section 10). Territories are loaded with a Scan (MVP size only) |
 | Lambda entry | `handler.py` | Implemented. Any temporary failure keeps the message (the invocation fails and SQS retries) |
 | API reads | `backend/api/territory_api.py`, `territory_repository.py` | Implemented: `GET /territories`, `GET /players/me`. No simplification yet |
 
-Test counts: 192 in `backend/worker`, 257 in `backend/api`.
+Test counts: 230 in `backend/worker` (including `test_limits.py` and `test_crs.py`), 261 in `backend/api`.
 
-**Stored territory item (one per owner):** `PK = TERRITORY#<ownerId>`, `SK = STATE`, `ownerId`, `publicId`, `colorIndex`, `areaM2`, `version`, `updatedAt`, `geometry` (gzip GeoJSON, removed when nothing is left), `minLon`, `minLat`, `maxLon`, `maxLat`. This differs from the fragment and H3 draft in `DATA_MODEL.md`. Recommendation: keep one item per owner for the MVP; revisit if the 400 KB item limit or the Scan becomes a problem. **Decision needed from the coordinator.**
+**Stored territory item (one per owner):** `PK = TERRITORY#<ownerId>`, `SK = STATE`, `ownerId`, `publicId`, `colorIndex`, `areaM2`, `version`, `updatedAt`, `geometry` (gzip GeoJSON, removed when nothing is left), `minLon`, `minLat`, `maxLon`, `maxLat`. This differs from the fragment and H3 draft in `DATA_MODEL.md`. **Decided 2026-12-03:** one item per owner for the MVP; revisit if the 400 KB item limit or the Scan becomes a problem.
 
-**Flow of one message:** read the message, load the capture, stop if it is final, check the attempt limit, claim it with a lease, validate the route, load the territories, apply the capture, write all territory changes and the capture result in one transaction. A loop that gains no land finishes as `SUCCEEDED` with `capturedAreaM2: 0` (proposal, needs confirmation).
+**Flow of one message:** read the message, load the capture, stop if it is final, check the attempt limit, claim it with a lease, validate the route, load the territories, apply the capture, write all territory changes and the capture result in one transaction. A loop that gains no land finishes as `SUCCEEDED` with `capturedAreaM2: 0` (decided 2026-12-03).
 
 **Not finished:**
-- Real DynamoDB test (for example DynamoDB Local) and a deployed smoke test.
-- `sqs_queue.py` must send `MessageGroupId = world` and `MessageDeduplicationId = captureId` once the FIFO queue exists in `template.yaml`.
-- Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator).
+- A test against real AWS after the SAM template exists, and a deployed smoke test (`docs/TEMPLATE_PROPOSAL.md`, section 3).
+- Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator, after section 10).
 - Replacing the Scan, geometry simplification and the response size cap values.
 - `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it.
-- `GAME_RULES.md` still says 30 m for loop closure; the code uses 50 m as decided.
+- A Kobe boundary polygon instead of the approximate rectangle (data source, licence and the map member's area are open).
+- Memory and timeout of the worker (60 s, 1024 MB) are first guesses and not measured.
+
+## 10. Worker deployment requirements (for the SAM template)
+
+These are the final requirements of the worker as implemented. `docs/TEMPLATE_PROPOSAL.md` shows them as template code. Nothing here has been deployed.
+
+**Handler and code**
+
+| Item | Value |
+|---|---|
+| Code folder | `backend/worker/` (`CodeUri: ../backend/worker/`) |
+| Handler | `handler.lambda_handler` |
+| Runtime | Python 3.13 (`pyproj==3.8.0` needs Python 3.12 or newer) |
+| Environment variable | `CAPTURES_TABLE_NAME` (the same table as the API). No other variable. Missing variable: the handler fails and the message is retried. |
+| Event source | SQS, the FIFO capture queue, `BatchSize: 1`. `ReportBatchItemFailures` is **not** needed: a message is kept by failing the invocation. |
+| Timeout | 60 s (first guess, not measured) |
+| Memory | 1024 MB (first guess for Shapely and pyproj, not measured) |
+| Concurrency | No reserved concurrency needed: one FIFO message group means one message at a time. |
+| Logging | Only fixed words and the capture id. Never routes or coordinates. |
+
+**Queue relations** (the checks behind these numbers are in sections 2 and 7.3)
+
+| Setting | Value | Rule |
+|---|---|---|
+| Worker timeout T | 60 s | T < L |
+| Lease L (`lease_seconds`) | 120 s | L <= V |
+| Queue visibility timeout V | 360 s | about 6 times T (AWS guidance for Lambda) |
+| `max_attempts` | 3 | must be below `maxReceiveCount` |
+| `maxReceiveCount` | 5 | after this the message goes to the FIFO DLQ |
+
+**IAM (least privilege), resource = the table ARN only (no index is used)**
+
+| Function | Actions |
+|---|---|
+| Worker | `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Scan`; SQS `ReceiveMessage`, `DeleteMessage`, `GetQueueAttributes` on the capture queue (SAM adds these for an SQS event: verify in the deployed role); CloudWatch Logs |
+| API | `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:Scan`; `sqs:SendMessage` on the capture queue |
+
+`TransactWriteItems` is not an IAM action. The worker's transaction uses only updates. The table uses the AWS managed key, so no KMS permission should be needed (verify on the first deployment).
+
+**Transaction limits (checked in code and tests)**
+
+- One DynamoDB transaction allows 100 actions and 4 MB. One capture writes one action per changed territory plus one for the capture record. With at most 90 other owners affected, that is at most 92 actions. `WorkerConfig` refuses a `max_victims` above 98.
+- The worker also refuses a capture whose geometry data (plus overhead) exceeds 3.5 MB: it is `REJECTED` with `TOO_MANY_AFFECTED_TERRITORIES` and nothing is changed. A single territory above about 300 KB makes the capture `FAILED` (`CAPTURE_PROCESSING_FAILED`).
+- A conflict (another worker changed a territory) or a lost lease keeps the message for another attempt; nothing is written.

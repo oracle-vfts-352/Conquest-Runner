@@ -2,7 +2,7 @@
 
 **Status:** MVP contract — core decisions confirmed by the technical lead; integration with the map client still to be verified  
 **Scope:** Initial HTTP API for ConquestRunner  
-**Last updated:** 2026-12-02 (proposed read endpoints, polling guidance and new rejection codes: section 5A and 6.2; pending team agreement)
+**Last updated:** 2026-12-03 (territory and player endpoints, polling guidance and the new rejection codes agreed by the coordinator: sections 5A, 6.2 and 10.1b)
 
 ---
 
@@ -42,8 +42,8 @@ This is the contract for implementation. Sections marked **Decided** were confir
 |---|---|---|---|
 | `POST` | `/api/v1/captures` | Submit a route for capture processing | Required |
 | `GET` | `/api/v1/captures/{captureId}` | Retrieve capture status and result | Required |
-| `GET` | `/api/v1/territories` | **Proposed.** Current territory ownership as GeoJSON (section 5A.2) | Required |
-| `GET` | `/api/v1/players/me` | **Proposed.** The caller's current score (section 5A.1) | Required |
+| `GET` | `/api/v1/territories` | Current territory ownership as GeoJSON (section 5A.2; agreed 2026-12-03, not deployed) | Required |
+| `GET` | `/api/v1/players/me` | The caller's current net owned area (section 5A.1; agreed 2026-12-03, not deployed) | Required |
 | `GET` | `/api/v1/health` | Basic service health check | None in the current implementation (to be confirmed) |
 | `GET` | `/api/v1/ready` | Readiness check: the configuration is complete | None in the current implementation (to be confirmed) |
 
@@ -451,9 +451,9 @@ A missing or invalid token returns `401` as in section 4.5. A path or method the
 
 ---
 
-## 5A. Territory and Player Endpoints (Proposed)
+## 5A. Territory and Player Endpoints
 
-**Status: proposed. Implemented in the API code (`backend/api/territory_api.py`, tested with fakes only); not deployed, no API Gateway route yet (`template.yaml` belongs to the technical lead).** Agreed in principle by the coordinator (2026-12-02) and the map member; owner identity decided by the coordinator (option B): no Cognito `sub` and no internal user ID is ever returned to other players.
+**Status: agreed by the coordinator (2026-12-03) for the MVP. Implemented in the API code (`backend/api/territory_api.py`), tested with fakes and with DynamoDB Local only; not deployed, no API Gateway route yet (`template.yaml` belongs to the technical lead).** Owner identity (option B): no Cognito `sub` and no internal user ID is ever returned to other players.
 
 Both endpoints require the same Cognito JWT as the capture endpoints. The caller is identified only from the token. No private route samples are ever returned.
 
@@ -463,7 +463,6 @@ Both endpoints require the same Cognito JWT as the capture endpoints. The caller
 
 ```json
 {
-  "playerId": "<see open question 5A.4>",
   "currentAreaM2": 12345.6,
   "territoryUpdatedAt": "2026-12-02T05:00:00Z"
 }
@@ -471,7 +470,7 @@ Both endpoints require the same Cognito JWT as the capture endpoints. The caller
 
 - `currentAreaM2`: the player's current **net** owned area in square metres (not the sum of all captures).
 - A player with no territory gets `currentAreaM2: 0` and `territoryUpdatedAt: null` (nullable).
-- Whether `playerId` is returned at all is open (see 5A.4). The caller already knows their own identity from the token, so the MVP can omit it.
+- `playerId` is **not** returned (decided 2026-12-03). The caller already knows their own identity from the token.
 
 ### 5A.2 Territories
 
@@ -489,6 +488,7 @@ Optional query parameter: `bbox=minLon,minLat,maxLon,maxLat` (WGS84 decimal degr
       "id": "<opaque public id, see 5A.4>",
       "geometry": { "type": "Polygon", "coordinates": [] },
       "properties": {
+        "id": "<the same opaque public id>",
         "isMine": true,
         "colorIndex": 3,
         "areaM2": 1234.5,
@@ -500,6 +500,7 @@ Optional query parameter: `bbox=minLon,minLat,maxLon,maxLat` (WGS84 decimal degr
 ```
 
 - Coordinates are `[longitude, latitude]` in WGS84. `geometry.type` is `Polygon` or `MultiPolygon`. One feature per owner.
+- The feature key is a random, stable, opaque string. It is sent twice with the same value: as the GeoJSON top-level `Feature.id` and as `properties.id`. Map libraries cannot use a string `Feature.id` as a feature key by itself and need a property for that (for example `promoteId`), so a client may use either. It is not derived from the Cognito `sub` and is not a user ID.
 - The backend does **not** return presentation colours. `colorIndex` is an integer from `0` to `11`, stable for the same owner. It is **not unique**: two owners can share an index, so it must not be used as a feature key. The palette lives in the frontend. `isMine` separates the caller's own land.
 - With `bbox`, the response contains the **full** geometry of every owner whose territory intersects the bbox. Geometry is **not clipped** to the bbox, so a feature can extend beyond the viewport. The frontend should send the current viewport bbox where possible.
 - Without `bbox`, all territories are returned (MVP only).
@@ -510,12 +511,12 @@ Optional query parameter: `bbox=minLon,minLat,maxLon,maxLat` (WGS84 decimal degr
 
 `401` (missing or invalid token, returned by API Gateway), `400` (`INVALID_REQUEST`, `TERRITORY_LIMIT_EXCEEDED`), `500`/`503` (`INTERNAL_ERROR`).
 
-### 5A.4 Open questions (coordinator)
+### 5A.4 Decisions (coordinator, 2026-12-03)
 
-1. **Feature `id`.** The map member asks for a stable opaque feature key. Proposal: the worker generates a random `publicId` when a player's territory item is first created, stores it, and returns it as the Feature `id`. It is not derived from the Cognito `sub`, and it is not a user ID. `colorIndex` is computed from it. If the coordinator decides against it, the frontend does not rely on stable ids.
-2. Whether `playerId` appears in `GET /api/v1/players/me` (proposal: omit it).
-3. Whether a loop that gains no land returns `SUCCEEDED` with `capturedAreaM2: 0` (proposal) or a new status.
-4. The size cap and the geometry simplification tolerance (to be set from tests).
+1. **Feature `id`: decided.** The worker generates a random `publicId` when a player's territory item is first created, stores it, and the API returns it as `Feature.id` and `properties.id`. It is not derived from the Cognito `sub`, and it is not a user ID. `colorIndex` is computed from it.
+2. `playerId` is **omitted** from `GET /api/v1/players/me`.
+3. A loop that gains no land returns `SUCCEEDED` with `capturedAreaM2: 0`.
+4. **Still open:** the size cap and the geometry simplification tolerance (to be set from tests). `TERRITORY_LIMIT_EXCEEDED` is still a proposed code.
 
 ---
 
@@ -553,9 +554,9 @@ Error messages are for display and diagnosis. Clients should branch on error cod
 | `ROUTE_TOO_SHORT` | (status `REJECTED`) | Route distance is below the minimum (200 m) or the route took less than the minimum time (60 seconds). Both limits must be met |
 | `AREA_TOO_SMALL` | (status `REJECTED`) | Polygon area is below the configured minimum |
 | `GPS_DATA_INSUFFICIENT` | (status `REJECTED`) | GPS accuracy, sample gaps, timestamps, or sample data fail validation |
-| `OUTSIDE_SUPPORTED_AREA` | (status `REJECTED`) | **Proposed.** The route is outside the supported area (Kobe, Japan, for the MVP) |
-| `SPEED_NOT_PLAUSIBLE` | (status `REJECTED`) | **Proposed.** The route moves faster than a plausible running speed |
-| `TOO_MANY_AFFECTED_TERRITORIES` | (status `REJECTED`) | **Proposed.** The capture would change more territories than the supported limit (90 other owners). Nothing is changed |
+| `OUTSIDE_SUPPORTED_AREA` | (status `REJECTED`) | The route is outside the supported area (Kobe, Japan, for the MVP; an approximate rectangle, not the municipal boundary) |
+| `SPEED_NOT_PLAUSIBLE` | (status `REJECTED`) | The route moves faster than a plausible running speed |
+| `TOO_MANY_AFFECTED_TERRITORIES` | (status `REJECTED`) | The capture would change more territories than the supported limit (90 other owners), or more data than one update can hold. Nothing is changed |
 | `CAPTURE_PROCESSING_FAILED` | (status `FAILED`) | Processing could not complete |
 
 Codes with an HTTP status are returned directly by the API. The worker's codes appear inside the `error` object of a `REJECTED` or `FAILED` capture status (section 5). The API itself does not use `INVALID_ROUTE`.
@@ -713,6 +714,17 @@ The frontend is responsible for:
 - MVP area: Kobe, Japan. Stored coordinates are WGS84. Captures outside the supported bounds are rejected.
 - Owner identity is not public (option B): `isMine` and `colorIndex` only.
 - Capture processing is serialized through one FIFO queue and one message group.
+
+### 10.1b Decided 2026-12-03 (coordinator)
+
+- One territory item per owner for the MVP (no fragments or H3).
+- A capture that gains no land is `SUCCEEDED` with `capturedAreaM2: 0`.
+- Random, stable public feature id; no Cognito `sub` or internal player ID is exposed. `playerId` is omitted from `GET /api/v1/players/me`.
+- Geometry without snapping to a precision grid (snapping created overlaps between owners in tests).
+- The rejection codes `OUTSIDE_SUPPORTED_AREA`, `SPEED_NOT_PLAUSIBLE` and `TOO_MANY_AFFECTED_TERRITORIES` are part of the contract.
+- EPSG:6673 for the MVP, with the CRS definition documented and the Kobe area-error test kept (`backend/worker/tests/test_crs.py`).
+- The supported area is a rectangle that approximates Kobe. It is **not** the exact municipal boundary and must not be described as such. A boundary polygon is preferred if feasible (coordinate with the map member).
+- Loop closure is 50 m (`docs/GAME_RULES.md` section 3 was updated from 30 m).
 
 ### 10.2 Still required
 
