@@ -118,7 +118,7 @@ The schedule is tight. If time runs short, keep the single FIFO group and the on
 ### 7.1 Geometry facts measured while implementing
 
 - Projection: JGD2011 / Japan Plane Rectangular CS V (EPSG:6673), accepted for the MVP on 2026-12-03. Definition: projected CRS in metres, Japan Plane Rectangular zone V, datum JGD2011 (ellipsoid GRS80); the code always uses longitude/latitude order (`always_xy`). Over Kobe it differs from a geodesic area calculation by at most 0.0145% in the points checked (squares of 0.001, 0.01 and 0.1 degrees at the corners and the centre of the supported area); UTM 53N differs by up to 0.0798%. The check is a test: `backend/worker/tests/test_crs.py` fails above 0.05% and also checks the CRS name, unit and area of use.
-- Supported area: the rectangle in `validation.py` (134.85 to 135.45 E, 34.50 to 35.05 N) is an **approximation** of Kobe. It is not the municipal boundary and must not be called that. A boundary polygon is preferred if feasible: it needs a boundary data source with a licence we can use, and agreement with the map member on the area the map shows. Only the function `_inside` in `validation.py` would change.
+- Supported area: the rectangle in `validation.py` (134.85 to 135.45 E, 34.50 to 35.05 N) is an **approximation** of Kobe. It is not the municipal boundary and must not be called that. The rectangle stays for the MVP. An official boundary polygon is deferred until after the AWS integration (lead, 2026-12-03): it needs a boundary data source with a licence we can use. The map member confirmed that the map only starts near the city centre and enforces no boundary. Only the function `_inside` in `validation.py` would change.
 - Snapping results to a precision grid creates overlaps between owners along slanted edges. Worst overlap in 8 random runs of 150 captures: 12.6 m2 at 0.1 m, 1.1 m2 at 0.01 m, 0.09 m2 at 0.001 m, and 0 without snapping. Recommendation: **no snapping** (grid stays configurable, default 0). Pieces below a minimum area (PROVISIONAL 0.5 m2) are dropped, and every result is validated again. The sliver limit needs real GPS data before it is final.
 
 ### 7.2 Public colour index
@@ -155,7 +155,7 @@ The worker creates a random `publicId` when an owner's territory item is first w
 | 5 | No snapping to a precision grid, because snapping created overlaps in tests. |
 | 6 | The rejection codes `OUTSIDE_SUPPORTED_AREA`, `SPEED_NOT_PLAUSIBLE` and `TOO_MANY_AFFECTED_TERRITORIES` are accepted. |
 | 7 | EPSG:6673 for the MVP; document the CRS definition and keep the Kobe area-error test (7.1). |
-| 8 | The supported area is an approximate rectangle; a Kobe boundary polygon is preferred if feasible, decided together with the map member. |
+| 8 | The supported area is an approximate rectangle for the MVP. A Kobe boundary polygon is deferred until after the AWS integration. |
 | 9 | `GAME_RULES.md`: loop closure 30 m changed to 50 m (done). |
 | 10 | Keep PR #2 a Draft until the AWS integration and review are complete. The coordinator writes the SAM template after section 10 below is documented. |
 
@@ -197,7 +197,7 @@ Test counts: 230 in `backend/worker` (including `test_limits.py` and `test_crs.p
 - Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator, after section 10).
 - Replacing the Scan, geometry simplification and the response size cap values.
 - `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it. All worker tests pass with numpy 2.5.5, the version pip resolved on 2026-12-03 (see "Package and local measurements" in section 10).
-- A Kobe boundary polygon instead of the approximate rectangle (data source, licence and the map member's area are open).
+- A Kobe boundary polygon instead of the approximate rectangle: deferred until after the AWS integration (data source and licence are open).
 - Memory and timeout of the worker (60 s, 1024 MB) were measured only on a local machine (section 10); they are not measured on Lambda.
 
 ## 10. Worker deployment requirements (for the SAM template)

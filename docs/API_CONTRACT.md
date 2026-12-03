@@ -723,7 +723,7 @@ The frontend is responsible for:
 - Geometry without snapping to a precision grid (snapping created overlaps between owners in tests).
 - The rejection codes `OUTSIDE_SUPPORTED_AREA`, `SPEED_NOT_PLAUSIBLE` and `TOO_MANY_AFFECTED_TERRITORIES` are part of the contract.
 - EPSG:6673 for the MVP, with the CRS definition documented and the Kobe area-error test kept (`backend/worker/tests/test_crs.py`).
-- The supported area is a rectangle that approximates Kobe. It is **not** the exact municipal boundary and must not be described as such. A boundary polygon is preferred if feasible (coordinate with the map member).
+- The supported area is a rectangle that approximates Kobe (134.85-135.45 E, 34.50-35.05 N). It is **not** the exact municipal boundary and must not be described as such. It stays for the MVP; an official boundary polygon is deferred until after the AWS integration (the data source and its licence are chosen then, together with the map member).
 - Loop closure is 50 m (`docs/GAME_RULES.md` section 3 was updated from 30 m).
 
 ### 10.2 Still required

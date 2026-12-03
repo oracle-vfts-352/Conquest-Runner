@@ -37,8 +37,9 @@ KOBE_CRS = "EPSG:6673"
 
 # An APPROXIMATE rectangle around the city of Kobe as (min_lon, min_lat,
 # max_lon, max_lat). It is NOT the municipal boundary and must not be described as
-# such. A boundary polygon is preferred if feasible (coordinator, 2026-12-03);
-# only `_inside` below would need to change.
+# such. It stays for the MVP; an official boundary polygon is deferred until after
+# the AWS integration (coordinator, 2026-12-03). Only `_inside` below would need to
+# change.
 KOBE_BOUNDS = (134.85, 34.50, 135.45, 35.05)
 
 
