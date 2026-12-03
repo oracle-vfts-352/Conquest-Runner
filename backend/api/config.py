@@ -31,3 +31,8 @@ MESSAGE_ENVELOPE_BYTES = 2_048
 # (docs/API_CONTRACT.md section 5A.4, item 4). Over the cap the API returns
 # 400 TERRITORY_LIMIT_EXCEEDED; it never returns a partial result.
 MAX_TERRITORY_RESPONSE_BYTES = 5_000_000
+
+# FIFO queue (coordinator decision of 2026-12-02): every capture goes into ONE
+# message group, so captures are processed one after another in arrival order.
+# Only used when the queue URL ends with ".fifo"; a standard queue rejects it.
+FIFO_MESSAGE_GROUP_ID = "world"
