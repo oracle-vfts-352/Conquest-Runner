@@ -26,9 +26,11 @@ import boto3
 from capture_service import CaptureService
 from dynamodb_repository import DynamoDbCaptureRepository
 from errors import INTERNAL_ERROR, ApiError
-from http_api import HEALTH_PATH, handle_request
+from http_api import HEALTH_PATH, PLAYER_ME_PATH, TERRITORIES_PATH, handle_request
 from inline_route_store import InlineRouteStore
 from sqs_queue import SqsCaptureQueue
+from territory_api import TerritoryService
+from territory_repository import DynamoDbTerritoryReader
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +40,7 @@ REQUIRED_ENV = (QUEUE_URL_ENV, TABLE_NAME_ENV)
 READY_PATH = "/api/v1/ready"
 
 # The service is built once and reused. A failed attempt is never stored.
-_cache: dict[str, CaptureService] = {}
+_cache: dict[str, object] = {}
 
 
 class ConfigurationError(Exception):
@@ -68,6 +70,25 @@ def build_service(
     )
 
 
+def build_territory_service(
+    environ: Mapping[str, str], client_factory: Callable[[str], object]
+) -> TerritoryService:
+    """Create the read-only territory service. It only needs the table name."""
+    if not environ.get(TABLE_NAME_ENV, "").strip():
+        raise ConfigurationError([TABLE_NAME_ENV])
+    return TerritoryService(
+        DynamoDbTerritoryReader(client_factory("dynamodb"), environ[TABLE_NAME_ENV])
+    )
+
+
+def _get_territory_service() -> TerritoryService:
+    service = _cache.get("territories")
+    if service is None:
+        service = build_territory_service(os.environ, _client_factory)
+        _cache["territories"] = service
+    return service  # type: ignore[return-value]
+
+
 def reset_service() -> None:
     """Forget the cached service. Used by tests."""
     _cache.clear()
@@ -78,7 +99,7 @@ def _get_service() -> CaptureService:
     if service is None:
         service = build_service(os.environ, _client_factory)
         _cache["service"] = service
-    return service
+    return service  # type: ignore[return-value]
 
 
 def _json_response(status_code: int, body: dict) -> dict:
@@ -132,6 +153,11 @@ def lambda_handler(event: dict, context: object) -> dict:
 
     try:
         service = _get_service()
+        territories = (
+            _get_territory_service()
+            if method == "GET" and path in (TERRITORIES_PATH, PLAYER_ME_PATH)
+            else None
+        )
     except ConfigurationError as error:
         # Names only, never values.
         logger.error("Missing configuration: %s", ", ".join(error.missing))
@@ -144,4 +170,4 @@ def lambda_handler(event: dict, context: object) -> dict:
         )
         return _server_error_response()
 
-    return handle_request(event, service)
+    return handle_request(event, service, territories=territories)

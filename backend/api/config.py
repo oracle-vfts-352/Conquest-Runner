@@ -25,3 +25,9 @@ MAX_MESSAGE_BYTES = 1_048_576
 
 # Room kept for the other fields of the message (IDs and field names).
 MESSAGE_ENVELOPE_BYTES = 2_048
+
+# Largest JSON body of GET /api/v1/territories, in bytes. A Lambda response may be
+# 6 MB at most, so the real cap is lower. PROPOSED: to be set from tests
+# (docs/API_CONTRACT.md section 5A.4, item 4). Over the cap the API returns
+# 400 TERRITORY_LIMIT_EXCEEDED; it never returns a partial result.
+MAX_TERRITORY_RESPONSE_BYTES = 5_000_000

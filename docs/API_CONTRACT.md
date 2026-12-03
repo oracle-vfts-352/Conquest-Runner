@@ -453,7 +453,7 @@ A missing or invalid token returns `401` as in section 4.5. A path or method the
 
 ## 5A. Territory and Player Endpoints (Proposed)
 
-**Status: proposed, not implemented.** Agreed in principle by the coordinator (2026-12-02) and the map member; owner identity decided by the coordinator (option B): no Cognito `sub` and no internal user ID is ever returned to other players.
+**Status: proposed. Implemented in the API code (`backend/api/territory_api.py`, tested with fakes only); not deployed, no API Gateway route yet (`template.yaml` belongs to the technical lead).** Agreed in principle by the coordinator (2026-12-02) and the map member; owner identity decided by the coordinator (option B): no Cognito `sub` and no internal user ID is ever returned to other players.
 
 Both endpoints require the same Cognito JWT as the capture endpoints. The caller is identified only from the token. No private route samples are ever returned.
 

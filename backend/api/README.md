@@ -24,6 +24,8 @@ Related documents:
 | `POST` | `/api/v1/captures` | Validate a route and queue it for processing |
 | `GET` | `/api/v1/captures/{captureId}` | Return the status of the caller's own capture |
 | `GET` | `/api/v1/health` | Alive check. Returns `{"status": "healthy"}` without building the service, so it works even if the configuration is missing |
+| `GET` | `/api/v1/players/me` | The caller's net owned area (`currentAreaM2`, `territoryUpdatedAt`). Not finished: not deployed, no API Gateway route yet |
+| `GET` | `/api/v1/territories` | GeoJSON of all owners, optional `?bbox=`. `isMine` + `colorIndex` only, never a user ID. Not finished: no geometry simplification, reads the table with a Scan (MVP size only), not deployed, no API Gateway route yet |
 | `GET` | `/api/v1/ready` | Readiness check. `200 {"status": "ready"}` when the configuration is complete, otherwise `503` |
 
 ## How a submission flows
@@ -153,7 +155,7 @@ all of them are listed with their reasons in `docs/API_CONTRACT_CHANGES.md`.
 - The shapes of the worker's `result` / `error`, and the status transitions in `docs/CAPTURE_RECORD_PROPOSAL.md`.
 
 **Not included**
-- Player stats, capture history and leaderboard endpoints.
+- Capture history and leaderboard endpoints.
 - Stage-prefixed paths (`/prod/api/v1/...`), rate limiting, CORS, authorizer: infrastructure.
 - Backend CI job (the workflow file belongs to the technical lead).
 

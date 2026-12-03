@@ -14,6 +14,7 @@ UNAUTHORIZED = "UNAUTHORIZED"  # in the 401 example, but missing from the table 
 
 # --- Proposed (unfinished: not in the contract yet) ---
 CAPTURE_NOT_FOUND = "CAPTURE_NOT_FOUND"  # HTTP 404
+TERRITORY_LIMIT_EXCEEDED = "TERRITORY_LIMIT_EXCEEDED"  # HTTP 400 (contract 5A.2)
 
 
 class ApiError(Exception):
