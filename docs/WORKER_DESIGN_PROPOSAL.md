@@ -111,7 +111,7 @@ The schedule is tight. If time runs short, keep the single FIFO group and the on
 | 7 | Add `GET /api/v1/territories` and `GET /api/v1/players/me` (GeoJSON, simplified if needed). |
 | 8 | Accuracy must be present, finite and greater than 0, otherwise the submission is rejected. Samples with accuracy over 50 m are ignored. Distance and the other checks are recalculated on the remaining samples; if they fail, the whole capture is rejected. |
 | 9 | Owner identity is not public (option B): return `isMine` and a stable colour index. No Cognito `sub` in public responses. |
-| 10 | Loop closure: last valid sample within 50 m of the first valid sample; the polygon is closed automatically. More than 50 m: reject. (`GAME_RULES.md` says 30 m; the decision of 2026-12-02 is 50 m.) |
+| 10 | Loop closure: last valid sample within 50 m of the first valid sample; the polygon is closed automatically. More than 50 m: reject. (`GAME_RULES.md` was changed from 30 m to 50 m on 2026-12-03.) |
 | 11 | FIFO queue and FIFO DLQ approved. The coordinator edits `infrastructure/template.yaml`. |
 | 12 | MVP area: Kobe, Japan. Captures outside the supported bounds are rejected. |
 

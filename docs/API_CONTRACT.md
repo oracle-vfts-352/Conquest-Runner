@@ -446,7 +446,7 @@ A missing or invalid token returns `401` as in section 4.5. A path or method the
 - If the status is still `PENDING` or `PROCESSING` after 2 minutes, the UI shows that the capture is **still being processed** (not a failure) and lets the player check again. Polling can resume later with the same `captureId`.
 - `FAILED` always carries the stable code `CAPTURE_PROCESSING_FAILED` and a generic message (section 5.7). The player can be told to try again later; the same route must be retried with the **same** `Idempotency-Key` only if the capture never reached a final state.
 - After `SUCCEEDED`, the client refetches `GET /api/v1/territories` and `GET /api/v1/players/me`.
-- A capture where the player gained no new land (for example a loop inside the player's own territory) is **proposed** to return `SUCCEEDED` with `capturedAreaM2: 0`. No new status is added. The UI can show "no new territory".
+- A capture where the player gained no new land (for example a loop inside the player's own territory) returns `SUCCEEDED` with `capturedAreaM2: 0` (decided 2026-12-03). No new status is added. The UI can show "no new territory".
 - `REJECTED` carries an `error.code` from section 6.2. Clients map codes to messages and use a generic message for an unknown code.
 
 ---
@@ -710,7 +710,7 @@ The frontend is responsible for:
 ### 10.1a Decided 2026-12-02 (coordinator)
 
 - Accuracy must be present, finite and greater than 0, else the submission is rejected. Samples with accuracy over 50 m are ignored; the checks are repeated on the remaining samples.
-- The last valid sample must be within 50 m of the first valid sample; the polygon is closed automatically. (`docs/GAME_RULES.md` section 3 still says 30 m and needs updating.)
+- The last valid sample must be within 50 m of the first valid sample; the polygon is closed automatically.
 - MVP area: Kobe, Japan. Stored coordinates are WGS84. Captures outside the supported bounds are rejected.
 - Owner identity is not public (option B): `isMine` and `colorIndex` only.
 - Capture processing is serialized through one FIFO queue and one message group.
