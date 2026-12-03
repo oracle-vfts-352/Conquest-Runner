@@ -7,7 +7,7 @@ Base: `infrastructure/template.yaml` on `feature/api-health-check` (commit `44ff
 
 The final worker requirements (handler, environment variable, timeout, IAM, transaction limits) are in `docs/WORKER_DESIGN_PROPOSAL.md` section 10.
 
-The diff below was applied to that template and checked with `cfn-lint` (no findings). **It has never been deployed.** Everything marked "verify" must be checked on the first deployment.
+The diff below applies cleanly to that template. The result passed `cfn-lint` (no findings), `sam validate --lint` and `sam build` (SAM CLI 1.174.1 on Linux x86_64, checked on 2026-12-03). **It has never been deployed.** Everything marked "verify" must be checked on the first deployment.
 
 ## 1. What the diff adds and why
 
@@ -27,8 +27,8 @@ The diff below was applied to that template and checked with `cfn-lint` (no find
 
 - **The queue is replaced.** An existing standard queue cannot be changed into a FIFO queue, so CloudFormation creates a new one. Messages in the old queue are lost. `CAPTURE_QUEUE_URL` of the API function follows automatically.
 - **Order of rollout.** `sqs_queue.py` works with both queue types, so the code and the template can be deployed in any order.
-- **Packaging (verify).** `backend/worker/requirements.txt` has `shapely`, `pyproj` and `boto3`. `pyproj==3.8.0` needs Python 3.12 or newer (the template uses `python3.13`, which is fine). `sam build` must download Linux wheels, not Windows ones. Check the first build, or use `sam build --use-container`. Consider pinning `numpy` (it is only a dependency of Shapely).
-- **Package size (verify).** Measured locally: worker code plus Shapely, pyproj, numpy and boto3 are about 127 MB unzipped and 43 MB zipped, below the 250 MB unzipped limit (see `docs/WORKER_DESIGN_PROPOSAL.md`, section 10). The Lambda build itself is not checked.
+- **Packaging (checked once).** `backend/worker/requirements.txt` has `boto3`, `shapely`, `pyproj` and `numpy==2.5.5`. `pyproj==3.8.0` needs Python 3.12 or newer (the template uses `python3.13`, which is fine). `sam build` must download Linux wheels, not Windows ones. A `sam build` of the proposed template with SAM CLI 1.174.1 on Linux x86_64 succeeded and picked Linux wheels (`manylinux_2_28`; the builder `aws-lambda-builders` 1.71.0 lists them for Python 3.12 and newer). It was **not** tried on Windows or with an older SAM CLI. If `sam build` finds no matching `pyproj` wheel, update the SAM CLI or use `sam build --use-container`. `numpy` is pinned (the lead's suggestion of 2026-12-03); it also needs Python 3.12 or newer.
+- **Package size (checked locally).** Measured locally: worker code plus Shapely, pyproj, numpy and boto3 are about 127 MB unzipped and 43 MB zipped, below the 250 MB unzipped limit (see `docs/WORKER_DESIGN_PROPOSAL.md`, section 10). In the `sam build` output the worker folder is 127 MB unzipped and 43.4 MB zipped, and `handler` imports from that folder. It was not run on Lambda.
 - **Region and bounds.** The worker rejects captures outside the provisional Kobe bounds (`backend/worker/validation.py`), so a smoke test must use coordinates near Kobe (about 34.69 N, 135.19 E).
 - **Optional:** `ReservedConcurrentExecutions: 1` on the worker is not needed, because one FIFO message group already means one message at a time.
 

@@ -196,7 +196,7 @@ Test counts: 230 in `backend/worker` (including `test_limits.py` and `test_crs.p
 - A test against real AWS after the SAM template exists, and a deployed smoke test (`docs/TEMPLATE_PROPOSAL.md`, section 3).
 - Worker function, event source mapping, DLQ alarm and the two new API routes in `template.yaml` (coordinator, after section 10).
 - Replacing the Scan, geometry simplification and the response size cap values.
-- `numpy` is only a transitive dependency of Shapely in `backend/worker/requirements.txt`; consider pinning it. All worker tests pass with numpy 2.5.5, the version pip resolved on 2026-12-03 (see "Package and local measurements" in section 10).
+- Done (lead's suggestion, 2026-12-03): `numpy==2.5.5` is pinned in `backend/worker/requirements.txt`. It needs Python 3.12 or newer, like `pyproj==3.8.0`. All 230 worker tests pass against the `sam build` output with this pin (see "Package and local measurements" in section 10).
 - A Kobe boundary polygon instead of the approximate rectangle: deferred until after the AWS integration (data source and licence are open).
 - Memory and timeout of the worker (60 s, 1024 MB) were measured only on a local machine (section 10); they are not measured on Lambda.
 
@@ -245,7 +245,7 @@ These are the final requirements of the worker as implemented. `docs/TEMPLATE_PR
 
 **Package and local measurements (2026-12-03, on a Linux x86_64 test machine, not on Lambda)**
 
-- **Wheels.** `pip install --only-binary=:all: --python-version 3.13 --platform manylinux_2_28_<arch>` finds ready-made wheels for both `x86_64` and `aarch64`: `shapely==2.2.0`, `pyproj==3.8.0`, `numpy==2.5.5` (resolved, not pinned) and `boto3==1.43.124`. They are tagged `manylinux_2_28`, so the runtime needs glibc 2.28 or newer (the Lambda Python 3.13 runtime should have it: verify on the first deployment).
+- **Wheels.** `pip install --only-binary=:all: --python-version 3.13 --platform manylinux_2_28_<arch>` finds ready-made wheels for both `x86_64` and `aarch64`: `shapely==2.2.0`, `pyproj==3.8.0`, `numpy==2.5.5` (pinned) and `boto3==1.43.124`. They are tagged `manylinux_2_28`, so the runtime needs glibc 2.28 or newer (the Lambda Python 3.13 runtime should have it: verify on the first deployment).
 - **Package size.** Worker code plus these dependencies: about 127 MB unzipped and 43 MB zipped for `x86_64` (128 MB and 43 MB for `aarch64`). The limit is 250 MB unzipped. The 50 MB zipped limit applies to a direct upload only; SAM uploads the package through S3. Largest parts: numpy 53 MB (with its libraries), pyproj 34 MB, botocore 29 MB.
 - **Isolated import.** The package folder alone (no other site-packages) imports `handler` and the three libraries. All 230 worker tests pass against exactly these versions.
 - **Time and memory (no DynamoDB network time).** One capture through `WorkerService.handle` with the in-memory store, where territories go through the real gzip GeoJSON codec: a 200-sample route about 20 ms; a 1,000-sample route with 10 affected owners about 60 ms; a 10,000-sample route (the API maximum, 226 KiB message) about 0.6 s; a capture that takes land from 90 owners about 35 ms. Importing the worker code with Shapely, pyproj and numpy takes about 0.16 s. Peak process memory was 55-68 MB in these cases (without the boto3 client and the Lambda runtime).
