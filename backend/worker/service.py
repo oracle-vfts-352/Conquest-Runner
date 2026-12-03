@@ -15,7 +15,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from config import COLOR_COUNT, WorkerConfig
+from config import (
+    BYTES_PER_ACTION_OVERHEAD,
+    COLOR_COUNT,
+    MAX_TRANSACTION_ACTIONS,
+    MAX_TRANSACTION_BYTES,
+    WorkerConfig,
+)
 from geometry_codec import MAX_GEOMETRY_BYTES, encode_geometry
 from messages import CaptureJob, UnreadableMessage, parse_message
 from ports import (
@@ -26,6 +32,7 @@ from ports import (
     OwnershipLostError,
     StoredTerritory,
     TerritoryWrite,
+    TransactionTooLargeError,
     WorldStore,
 )
 from territory import (
@@ -193,13 +200,16 @@ class WorkerService:
 
         writes: list[TerritoryWrite] = []
         captor_total = 0.0
+        geometry_bytes = 0
         for change in outcome.changes:
             previous = stored.get(change.owner_id)
             public_id = previous.public_id if previous else self._new_id()
             geometry = None
             if not change.geometry.is_empty:
                 geometry = projector.to_wgs84(change.geometry)
-                if len(encode_geometry(geometry)) > MAX_GEOMETRY_BYTES:
+                size = len(encode_geometry(geometry))
+                geometry_bytes += size
+                if size > MAX_GEOMETRY_BYTES:
                     return self._finish(
                         job,
                         token,
@@ -224,6 +234,23 @@ class WorkerService:
             if change.owner_id == job.player_id:
                 captor_total = change.area_m2
 
+        # One DynamoDB transaction holds every territory change plus the capture
+        # record. If it cannot hold them, nothing is written at all (all or nothing).
+        actions = len(writes) + 1
+        total_bytes = geometry_bytes + actions * BYTES_PER_ACTION_OVERHEAD
+        if actions > MAX_TRANSACTION_ACTIONS or total_bytes > MAX_TRANSACTION_BYTES:
+            return self._finish(
+                job,
+                token,
+                REJECTED,
+                _error_payload(
+                    "TOO_MANY_AFFECTED_TERRITORIES",
+                    "The capture would change too much territory at once. "
+                    "Nothing was changed.",
+                ),
+                "transaction_too_large",
+            )
+
         result = {
             "capturedAreaM2": _round_area(outcome.gained_area_m2),
             "totalOwnedAreaM2": _round_area(captor_total),
@@ -234,6 +261,15 @@ class WorkerService:
             )
         except OwnershipLostError:
             return Outcome(False, "ownership_lost")
+        except TransactionTooLargeError:
+            # Defensive: the check above should make this impossible.
+            return self._finish(
+                job,
+                token,
+                FAILED,
+                _error_payload(PROCESSING_FAILED, "The capture could not be stored."),
+                "transaction_too_large_in_store",
+            )
         return Outcome(True, "succeeded")
 
     def _finish(

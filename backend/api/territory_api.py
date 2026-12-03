@@ -138,6 +138,10 @@ class TerritoryService:
                     "id": record.public_id,
                     "geometry": record.geometry,
                     "properties": {
+                        # Same value as the top-level id: GeoJSON puts the id on
+                        # the Feature, but map libraries use a property as the key
+                        # of string ids ("promoteId"), so both are sent.
+                        "id": record.public_id,
                         "isMine": record.owner_id == player_id,
                         "colorIndex": record.color_index,
                         "areaM2": round(record.area_m2, 2),

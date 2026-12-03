@@ -154,6 +154,7 @@ def test_feature_collection_shape_and_privacy():
     first, second = body["features"]
     assert (first["id"], second["id"]) == ("pub-a", "pub-b")
     assert first["properties"] == {
+        "id": "pub-a",
         "isMine": True,
         "colorIndex": 3,
         "areaM2": 1234.57,
@@ -163,6 +164,12 @@ def test_feature_collection_shape_and_privacy():
     assert first["geometry"] == SQUARE
     assert "sub-a" not in response["body"] and "sub-b" not in response["body"]
     assert response["headers"]["Cache-Control"] == "no-store"
+
+
+def test_property_id_equals_the_feature_id():
+    _, body, _ = call(TERRITORIES_PATH, service(record(), record("sub-b", "pub-b")))
+    assert [f["id"] for f in body["features"]] == ["pub-a", "pub-b"]
+    assert all(f["properties"]["id"] == f["id"] for f in body["features"])
 
 
 def test_no_territories_is_an_empty_collection():

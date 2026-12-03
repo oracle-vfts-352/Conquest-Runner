@@ -1,6 +1,8 @@
 """Tests for the DynamoDB code, with a fake boto3 client. Nothing contacts AWS."""
 
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -274,7 +276,8 @@ def test_finish_with_token_is_conditional_on_the_token(world, fake):
     assert (
         arguments["ConditionExpression"] == "#s = :processing AND attemptToken = :token"
     )
-    assert "error = :payload" in arguments["UpdateExpression"]
+    assert arguments["ExpressionAttributeNames"]["#p"] == "error"
+    assert "#p = :payload" in arguments["UpdateExpression"]
     assert "REMOVE leaseExpiresAt" in arguments["UpdateExpression"]
     values = arguments["ExpressionAttributeValues"]
     assert values[":token"] == {"S": "tok"} and values[":status"] == {"S": "REJECTED"}
@@ -292,7 +295,8 @@ def test_finish_succeeded_writes_result_not_error(world, fake):
         {"capturedAreaM2": 0, "totalOwnedAreaM2": 12.5},
     )
     _, arguments = fake.calls[0]
-    assert "result = :payload" in arguments["UpdateExpression"]
+    assert arguments["ExpressionAttributeNames"]["#p"] == "result"
+    assert "#p = :payload" in arguments["UpdateExpression"]
     assert arguments["ExpressionAttributeValues"][":payload"]["M"][
         "totalOwnedAreaM2"
     ] == {"N": "12.5"}
@@ -477,3 +481,87 @@ def test_commit_other_failures_are_unavailable(world, fake, error):
     fake.answers["transact_write_items"].append(error)
     with pytest.raises(StorageUnavailableError):
         commit(world, [write("alice", box(0, 0, 1, 1), 1)])
+
+
+# --- DynamoDB reserved words ---------------------------------------------------------
+# A reserved word used as an attribute name without an alias is refused by DynamoDB
+# ("Attribute name is a reserved keyword"). A fake client cannot notice that, so this
+# test checks every expression the store sends against the AWS list of reserved words.
+
+RESERVED = {
+    line.strip()
+    for line in (Path(__file__).parent / "dynamodb_reserved_words.txt")
+    .read_text(encoding="utf-8")
+    .splitlines()
+    if line.strip() and not line.startswith("#")
+}
+SYNTAX = {"SET", "REMOVE", "ADD", "DELETE", "AND", "OR", "NOT", "IN", "BETWEEN"}
+EXPRESSIONS = ("UpdateExpression", "ConditionExpression", "FilterExpression")
+
+
+def bare_attribute_names(expression: str) -> set[str]:
+    """Names written directly in an expression (no #alias, no :value, no function)."""
+    found = set()
+    for match in re.finditer(
+        r"(?<![#:\w])([A-Za-z_][A-Za-z0-9_]*)(?!\w)(\s*\()?", expression
+    ):
+        name, is_function = match.group(1), match.group(2)
+        if not is_function and name.upper() not in SYNTAX:
+            found.add(name)
+    return found
+
+
+def reserved_hits(expression: str) -> set[str]:
+    return {
+        name for name in bare_attribute_names(expression) if name.upper() in RESERVED
+    }
+
+
+def all_expressions(calls):
+    for _, arguments in calls:
+        for name in EXPRESSIONS:
+            if name in arguments:
+                yield arguments[name]
+        for action in arguments.get("TransactItems", []):
+            for body in action.values():
+                for name in EXPRESSIONS:
+                    if name in body:
+                        yield body[name]
+
+
+def test_no_expression_uses_a_reserved_word_as_a_bare_attribute_name(world, fake):
+    answers = fake.answers
+    answers["update_item"] += [
+        {"Attributes": capture_item("PROCESSING", attemptCount={"N": "1"})},
+        {},
+        {},
+        {},
+    ]
+    answers["scan"].append({"Items": []})
+    answers["transact_write_items"].append({})
+    world.claim_capture(CAPTURE, NOW, 120)
+    for status, payload in (
+        ("REJECTED", {"code": "X", "message": "m"}),
+        ("FAILED", {"code": "X", "message": "m"}),
+        ("SUCCEEDED", {"capturedAreaM2": 1}),
+    ):
+        world.finish_capture(
+            CAPTURE, "tok" if status != "FAILED" else None, status, NOW, payload
+        )
+    world.load_territories()
+    commit(
+        world,
+        [write("alice", box(0, 0, 1, 1), None), write("bob", None, 3, area=0.0)],
+    )
+    expressions = list(all_expressions(fake.calls))
+    assert len(expressions) >= 8
+    for expression in expressions:
+        assert not reserved_hits(expression), expression
+
+
+def test_the_reserved_word_check_notices_a_mistake():
+    assert reserved_hits("SET #s = :a, error = :b, updatedAt = :c") == {"error"}
+    assert reserved_hits("SET #p = :a, updatedAt = :c REMOVE leaseExpiresAt") == set()
+    assert reserved_hits("begins_with(PK, :p) AND SK = :sk") == set()
+    assert reserved_hits("attribute_not_exists(PK) OR result = :r") == {"result"}
+    assert {"ERROR", "RESULT", "STATUS"} <= RESERVED

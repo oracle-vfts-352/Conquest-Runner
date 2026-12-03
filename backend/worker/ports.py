@@ -32,6 +32,10 @@ class OwnershipLostError(Exception):
     """The capture is final or another worker owns it now. Write nothing more."""
 
 
+class TransactionTooLargeError(Exception):
+    """The writes do not fit in one DynamoDB transaction (100 actions, 4 MB)."""
+
+
 class TerritoryConflictError(Exception):
     """A territory changed since it was read. Retry the whole capture."""
 

@@ -31,11 +31,14 @@ from territory import GeometryConfig, GeometryError, Projector, route_to_polygon
 # stay WGS84. Geometry runs in a local projected CRS. JGD2011 / Japan Plane
 # Rectangular CS V (EPSG:6673) measured an area error of at most 0.014% over
 # Kobe, against 0.08% for UTM 53N (checked against a geodesic calculation).
-# PROVISIONAL: confirm that the CRS suits the final supported area.
+# Accepted for the MVP on 2026-12-03. The CRS definition and the area-error check
+# are kept in tests/test_crs.py.
 KOBE_CRS = "EPSG:6673"
 
-# PROVISIONAL: a rough box around the city of Kobe as (min_lon, min_lat,
-# max_lon, max_lat). The coordinator should confirm the exact supported bounds.
+# An APPROXIMATE rectangle around the city of Kobe as (min_lon, min_lat,
+# max_lon, max_lat). It is NOT the municipal boundary and must not be described as
+# such. A boundary polygon is preferred if feasible (coordinator, 2026-12-03);
+# only `_inside` below would need to change.
 KOBE_BOUNDS = (134.85, 34.50, 135.45, 35.05)
 
 

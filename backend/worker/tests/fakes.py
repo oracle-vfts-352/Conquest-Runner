@@ -23,6 +23,7 @@ from ports import (
     StoredTerritory,
     TerritoryConflictError,
     TerritoryWrite,
+    TransactionTooLargeError,
 )
 
 
@@ -120,6 +121,8 @@ class InMemoryWorld:
         writes: list[TerritoryWrite],
         result: dict,
     ) -> None:
+        if len(writes) + 1 > 100:  # the real DynamoDB limit of one transaction
+            raise TransactionTooLargeError
         if self.before_commit is not None:
             self.before_commit()
         c = self.captures[capture_id]

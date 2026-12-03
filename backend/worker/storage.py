@@ -28,6 +28,7 @@ from decimal import Decimal
 from boto3.dynamodb.types import TypeDeserializer
 from botocore.exceptions import BotoCoreError, ClientError
 
+from config import MAX_TRANSACTION_ACTIONS
 from geometry_codec import bounds_of, decode_geometry, empty_geometry, encode_geometry
 from ports import (
     FAILED,
@@ -43,6 +44,7 @@ from ports import (
     StoredTerritory,
     TerritoryConflictError,
     TerritoryWrite,
+    TransactionTooLargeError,
 )
 
 ALL_STATUSES = frozenset({RECEIVED, PENDING, PROCESSING, SUCCEEDED, REJECTED, FAILED})
@@ -236,12 +238,13 @@ class DynamoDbWorldStore:
             self._client.update_item(
                 TableName=self._table,
                 Key=_capture_key(capture_id),
+                # "result" and "error" are DynamoDB reserved words: always use an alias.
                 UpdateExpression=(
-                    f"SET #s = :status, {attribute_name} = :payload, updatedAt = :now"
+                    "SET #s = :status, #p = :payload, updatedAt = :now"
                     " REMOVE leaseExpiresAt"
                 ),
                 ConditionExpression=condition,
-                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeNames={"#s": "status", "#p": attribute_name},
                 ExpressionAttributeValues=values,
             )
         except ClientError as error:
@@ -310,6 +313,9 @@ class DynamoDbWorldStore:
                 }
             }
         )
+        if len(actions) > MAX_TRANSACTION_ACTIONS:
+            # DynamoDB would refuse it anyway. Nothing is sent.
+            raise TransactionTooLargeError
         try:
             self._client.transact_write_items(TransactItems=actions)
         except ClientError as error:
