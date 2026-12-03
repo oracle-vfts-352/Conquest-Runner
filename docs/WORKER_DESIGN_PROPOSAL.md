@@ -1,6 +1,6 @@
 # Worker and DynamoDB Design Proposal (MVP)
 
-Status: **proposal for review, not final, not implemented.**
+Status: **proposal; decisions of 2026-12-02 recorded in section 7; worker not finished.**
 Author: Sein Min Htet (BE: API layer, proposed worker owner)
 Date: 2026-12-02
 Reviews: `Decisions.md` (MVP Game Rules & Capture Worker Decisions, 2026-12-02)
@@ -97,3 +97,48 @@ Limits:
 - 9 Dec: end-to-end test and buffer.
 
 The schedule is tight. If time runs short, keep the single FIFO group and the one-item-per-player model and cut everything else.
+
+## 7. Coordinator decisions of 2026-12-02 (recorded)
+
+| # | Decision |
+|---|---|
+| 1 | One FIFO queue, one `MessageGroupId` (`world`), worker batch size 1. DynamoDB stays the idempotency authority. |
+| 2 | Reject the whole capture if more than 90 other owners are affected (error code `TOO_MANY_AFFECTED_TERRITORIES`). No partial update. |
+| 3 | Geometry and area in a metre-based projected CRS; stored geometry in WGS84. |
+| 4 | Precision grid and sliver handling: tests first, then a recommendation (see 7.2). |
+| 5 | "Latest" means FIFO processing order. |
+| 6 | Retry exhaustion in the application gives `FAILED`. Hard crashes and DLQ messages need a documented manual procedure (see 7.3). |
+| 7 | Add `GET /api/v1/territories` and `GET /api/v1/players/me` (GeoJSON, simplified if needed). |
+| 8 | Accuracy must be present, finite and greater than 0, otherwise the submission is rejected. Samples with accuracy over 50 m are ignored. Distance and the other checks are recalculated on the remaining samples; if they fail, the whole capture is rejected. |
+| 9 | Owner identity is not public (option B): return `isMine` and a stable colour index. No Cognito `sub` in public responses. |
+| 10 | Loop closure: last valid sample within 50 m of the first valid sample; the polygon is closed automatically. More than 50 m: reject. (`GAME_RULES.md` says 30 m; the decision of 2026-12-02 is 50 m.) |
+| 11 | FIFO queue and FIFO DLQ approved. The coordinator edits `infrastructure/template.yaml`. |
+| 12 | MVP area: Kobe, Japan. Captures outside the supported bounds are rejected. |
+
+### 7.1 Geometry facts measured while implementing
+
+- Projection: JGD2011 / Japan Plane Rectangular CS V (EPSG:6673) differs from a geodesic area calculation by at most 0.014% over Kobe in the points checked; UTM 53N differs by about 0.08%. Proposed: EPSG:6673. **Please confirm** the CRS and the exact supported bounds. The bounds in the code (134.85 to 135.45 E, 34.50 to 35.05 N) are a PROVISIONAL rough box.
+- Snapping results to a precision grid creates overlaps between owners along slanted edges. Worst overlap in 8 random runs of 150 captures: 12.6 m2 at 0.1 m, 1.1 m2 at 0.01 m, 0.09 m2 at 0.001 m, and 0 without snapping. Recommendation: **no snapping** (grid stays configurable, default 0). Pieces below a minimum area (PROVISIONAL 0.5 m2) are dropped, and every result is validated again. The sliver limit needs real GPS data before it is final.
+
+### 7.2 Public colour index
+
+The colour index is computed from the owner id (a hash modulo the palette size), so nothing is stored. Two players can share a colour; the frontend uses `isMine` to separate the player's own land.
+
+### 7.3 Failure handling
+
+- The worker marks a capture `FAILED` itself on its last allowed attempt (`MAX_ATTEMPTS < maxReceiveCount`).
+- A hard crash (timeout, out of memory) or a message in the DLQ leaves the capture `PENDING`. Manual procedure (to be written and tested): read the DLQ message, take the `captureId`, check the capture item, and mark it `FAILED` with a conditional update (only if the status is still not final). An alarm on the DLQ depth is recommended so this is observable.
+
+## 8. IAM actions (least privilege)
+
+`TransactWriteItems` is not an IAM action. A transaction needs the permission of each operation inside it (`dynamodb:UpdateItem`, `dynamodb:PutItem`, `dynamodb:DeleteItem`, `dynamodb:ConditionCheckItem`). The worker design uses only updates, so it does not need `PutItem` or `DeleteItem`.
+
+Resource for all DynamoDB actions: the table ARN only (no index is used in this design).
+
+| Function | Actions needed |
+|---|---|
+| API Lambda (existing) | `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem`; `sqs:SendMessage` on the FIFO queue |
+| API Lambda (new reads) | add `dynamodb:Scan` (GET /territories) and use `dynamodb:GetItem` for GET /players/me |
+| Worker Lambda | `dynamodb:GetItem`, `dynamodb:UpdateItem`, `dynamodb:Scan`; SQS: `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the FIFO queue; CloudWatch Logs |
+
+Notes: no `Scan` is needed if the implementation later queries by key. `ConditionCheckItem` is added only if a transaction checks an item it does not update. These lists are for review; the final lists must match the code at integration time.
