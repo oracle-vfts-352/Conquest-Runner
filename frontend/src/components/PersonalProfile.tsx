@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import type { ProfilePlayer } from "./PlayerSettings";
+import NavigationIcon from "./NavigationIcon";
 
 type PersonalProfileProps = {
   player: ProfilePlayer | undefined;
@@ -38,13 +39,13 @@ export default function PersonalProfile({
 
   if (!player) {
     return (
-      <section className="w-full max-w-3xl rounded-2xl border border-[#35516E] bg-[#0A1B31] p-6 text-center">
+      <section className="w-full max-w-3xl rounded-lg border border-[#35516E] bg-[#0A1B31] p-6 text-center">
         <p>No player found.</p>
 
         <button
           type="button"
           onClick={onManagePlayers}
-          className="mt-4 rounded-xl bg-lime-400 px-6 py-3 font-bold text-[#071426]"
+          className="mt-4 rounded-md bg-lime-400 px-6 py-3 font-bold text-[#071426]"
         >
           ADD PLAYER
         </button>
@@ -59,7 +60,7 @@ export default function PersonalProfile({
   }
 
   return (
-    <section className="w-full max-w-3xl space-y-5 rounded-2xl border border-[#35516E] bg-[#0A1B31] p-4 sm:p-8">
+    <section className="w-full max-w-3xl space-y-5 rounded-lg border border-[#35516E] bg-[#0A1B31] p-4 sm:p-8">
 
       <h1 className="text-center text-2xl font-black text-lime-400">
         MY PROFILE
@@ -88,7 +89,7 @@ export default function PersonalProfile({
 
       {/* Personal statistics */}
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-[#35516E] bg-[#071426] p-4 text-center">
+        <div className="rounded-md border border-[#35516E] bg-[#071426] p-4 text-center">
           <p className="text-xs font-bold text-slate-400">
             TOTAL SCORE
           </p>
@@ -98,7 +99,7 @@ export default function PersonalProfile({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[#35516E] bg-[#071426] p-4 text-center">
+        <div className="rounded-md border border-[#35516E] bg-[#071426] p-4 text-center">
           <p className="text-xs font-bold text-slate-400">
             TERRITORIES
           </p>
@@ -121,7 +122,7 @@ export default function PersonalProfile({
             );
             setEditing(true);
           }}
-          className="w-full rounded-xl bg-lime-400 py-4 font-black text-[#071426] hover:bg-lime-300"
+          className="w-full rounded-md bg-lime-400 py-4 font-black text-[#071426] hover:bg-lime-300"
         >
           EDIT PROFILE
         </button>
@@ -129,7 +130,7 @@ export default function PersonalProfile({
 
       {/* Edit profile form */}
       {editing && (
-        <div className="space-y-5 rounded-xl border border-[#35516E] bg-[#071426] p-4">
+        <div className="space-y-5 rounded-md border border-[#35516E] bg-[#071426] p-4">
 
           <div>
             <label
@@ -167,7 +168,7 @@ export default function PersonalProfile({
                   type="button"
                   aria-pressed={avatar === item}
                   onClick={() => setAvatar(item)}
-                  className={`rounded-xl border p-3 text-3xl ${
+                  className={`rounded-md border p-3 text-3xl ${
                     avatar === item
                       ? "border-lime-400 bg-lime-400/10"
                       : "border-[#35516E]"
@@ -219,7 +220,7 @@ export default function PersonalProfile({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="rounded-xl border border-[#35516E] py-3 font-bold"
+              className="rounded-md border border-[#35516E] py-3 font-bold"
             >
               CANCEL
             </button>
@@ -237,7 +238,7 @@ export default function PersonalProfile({
 
                 setEditing(false);
               }}
-              className="rounded-xl bg-lime-400 py-3 font-black text-[#071426] disabled:opacity-40"
+              className="rounded-md bg-lime-400 py-3 font-black text-[#071426] disabled:opacity-40"
             >
               SAVE
             </button>
@@ -245,45 +246,93 @@ export default function PersonalProfile({
         </div>
       )}
 
+      
       {/* Settings menu */}
-      <div className="space-y-3">
+      <div className="space-y-2">
 
+        <p className="mb-3 text-xs font-bold tracking-wider text-slate-400">
+          ACCOUNT & SETTINGS
+        </p>
+
+        {/* My Achievements */}
         <button
           type="button"
           onClick={onAchievements}
-          className="w-full rounded-xl border border-[#35516E] bg-[#071426] p-4 text-left font-bold hover:bg-[#19324D]"
+          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
         >
-          🏅 My Achievements →
+          <span className="shrink-0 text-cyan-400">
+            <NavigationIcon name="achievements" />
+          </span>
+
+          <span className="flex-1">
+            My Achievements
+          </span>
+
+          <span className="text-slate-400">›</span>
         </button>
 
+        {/* Location & GPS */}
         <button
           type="button"
           aria-expanded={openSection === "gps"}
           onClick={() => toggleSection("gps")}
-          className="w-full rounded-xl border border-[#35516E] bg-[#071426] p-4 text-left font-bold hover:bg-[#19324D]"
+          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
         >
-          📍 Location & GPS
+          <span className="shrink-0 text-cyan-400">
+            <NavigationIcon name="game" />
+          </span>
+
+          <span className="flex-1">
+            Location & GPS
+          </span>
+
+          <span className="text-slate-400">
+            {openSection === "gps" ? "−" : "+"}
+          </span>
         </button>
 
         {openSection === "gps" && (
-          <div className="rounded-xl bg-[#19324D] p-4 text-sm text-slate-300">
+          <div className="rounded-md border border-[#35516E] bg-[#19324D] p-4 text-sm text-slate-300">
             GPS integration is currently pending.
             Location permission will be required
             to record running routes.
           </div>
         )}
 
+        {/* How to Play */}
         <button
           type="button"
           aria-expanded={openSection === "help"}
           onClick={() => toggleSection("help")}
-          className="w-full rounded-xl border border-[#35516E] bg-[#071426] p-4 text-left font-bold hover:bg-[#19324D]"
+          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
         >
-          📖 How to Play
+          <svg
+            width="23"
+            height="23"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 text-cyan-400"
+            aria-hidden="true"
+          >
+            <path d="M12 7v14" />
+            <path d="M3 4h4a5 5 0 0 1 5 3 5 5 0 0 1 5-3h4v15h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z" />
+          </svg>
+
+          <span className="flex-1">
+            How to Play
+          </span>
+
+          <span className="text-slate-400">
+            {openSection === "help" ? "−" : "+"}
+          </span>
         </button>
 
         {openSection === "help" && (
-          <div className="space-y-2 rounded-xl bg-[#19324D] p-4 text-sm text-slate-300">
+          <div className="space-y-2 rounded-md border border-[#35516E] bg-[#19324D] p-4 text-sm text-slate-300">
             <p>1. Start a running session.</p>
             <p>2. Record your running route.</p>
             <p>3. Finish your run.</p>
@@ -292,17 +341,39 @@ export default function PersonalProfile({
           </div>
         )}
 
+        {/* About ConquestRunner */}
         <button
           type="button"
           aria-expanded={openSection === "about"}
           onClick={() => toggleSection("about")}
-          className="w-full rounded-xl border border-[#35516E] bg-[#071426] p-4 text-left font-bold hover:bg-[#19324D]"
+          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
         >
-          ℹ️ About ConquestRunner
+          <svg
+            width="23"
+            height="23"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            className="shrink-0 text-cyan-400"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5M12 7h.01" />
+          </svg>
+
+          <span className="flex-1">
+            About ConquestRunner
+          </span>
+
+          <span className="text-slate-400">
+            {openSection === "about" ? "−" : "+"}
+          </span>
         </button>
 
         {openSection === "about" && (
-          <div className="rounded-xl bg-[#19324D] p-4 text-sm text-slate-300">
+          <div className="rounded-md border border-[#35516E] bg-[#19324D] p-4 text-sm text-slate-300">
             ConquestRunner is a running game
             where players explore, capture territory,
             and compete with other runners.
@@ -313,12 +384,34 @@ export default function PersonalProfile({
           </div>
         )}
 
+        {/* Manage Demo Players */}
         <button
           type="button"
           onClick={onManagePlayers}
-          className="w-full rounded-xl border border-[#35516E] bg-[#071426] p-4 text-left font-bold hover:bg-[#19324D]"
+          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
         >
-          👥 Manage Demo Players →
+          <svg
+            width="23"
+            height="23"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 text-cyan-400"
+            aria-hidden="true"
+          >
+            <circle cx="9" cy="7" r="3" />
+            <path d="M3 21v-3a6 6 0 0 1 12 0v3" />
+            <path d="M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5" />
+          </svg>
+
+          <span className="flex-1">
+            Manage Demo Players
+          </span>
+
+          <span className="text-slate-400">›</span>
         </button>
 
       </div>

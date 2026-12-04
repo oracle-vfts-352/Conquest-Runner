@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import type { LeaderboardPlayer } from "./Leaderboard";
+import NavigationIcon from "./NavigationIcon";
 
 export type ProfilePlayer = LeaderboardPlayer & {
   avatar?: string;
@@ -108,17 +109,18 @@ export default function PlayerSettings({
             aria-hidden="true"
             className="flex h-14 w-14 items-center justify-center rounded-xl border border-lime-400 bg-lime-400/10 text-3xl"
           >
-            👤
+            <NavigationIcon name="profile" />
           </div>
 
           <div>
-            <h2 className="text-2xl font-black text-white sm:text-3xl">
-              PROFILE
-            </h2>
-            <p className="text-sm text-slate-300">
-              Manage your player profiles.
-            </p>
-          </div>
+  <h2 className="text-2xl font-black text-white sm:text-3xl">
+    MANAGE PLAYERS
+  </h2>
+
+  <p className="text-sm text-slate-300">
+    Manage your player profiles.
+  </p>
+</div>
         </div>
 
         <button
@@ -208,7 +210,7 @@ export default function PlayerSettings({
             </div>
 
             {/* Edit and Delete side by side */}
-<div className="col-span-2 grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:shrink-0">
+            <div className="col-span-2 grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 aria-expanded={editingId === player.id}

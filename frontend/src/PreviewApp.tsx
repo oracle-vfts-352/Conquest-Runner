@@ -1,3 +1,4 @@
+import NavigationIcon from "./components/NavigationIcon";
 import PersonalProfile from "./components/PersonalProfile";
 import RunResult from "./components/RunResult";
 import ActiveRun from "./components/ActiveRun";
@@ -70,16 +71,16 @@ const currentRank = currentPlayer
 {page !== "running" && page !== "result" && (
 <nav
   aria-label="Main navigation"
-  className="liquid-glass fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 rounded-[28px] p-2 md:static md:w-full md:max-w-7xl md:p-3"
+  className="liquid-glass fixed inset-x-4 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 rounded-lg p-1.5 md:static md:w-full md:max-w-7xl"
 >
     <div className="grid grid-cols-5 gap-1 sm:gap-3">
     {(
       [
-        { id: "game", label: "MAP", icon: "📍" },
-        { id: "leaderboard", label: "RANKINGS", icon: "🏆" },
-        { id: "history", label: "HISTORY", icon: "🕘" },
-        { id: "achievements", label: "BADGES", icon: "🏅" },
-        { id: "profile", label: "PROFILE", icon: "👤" },
+        { id: "game", label: "MAP" },
+        { id: "leaderboard", label: "RANKINGS" },
+        { id: "history", label: "HISTORY" },
+        { id: "achievements", label: "BADGES" },
+        { id: "profile", label: "PROFILE" },
       ] as const
     ).map((item) => (
       <button
@@ -87,15 +88,13 @@ const currentRank = currentPlayer
         type="button"
         onClick={() => setPage(item.id)}
         aria-current={page === item.id ? "page" : undefined}
-        className={`liquid-nav-item flex min-w-0 flex-col items-center gap-1 rounded-[22px] px-1 py-3 text-center sm:px-3 ${
+        className={`liquid-nav-item flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-2 text-center ${
   page === item.id
     ? "liquid-nav-active"
     : "text-slate-300 hover:text-white"
 }`}
       >
-        <span aria-hidden="true" className="text-xl">
-          {item.icon}
-        </span>
+        <NavigationIcon name={item.id} />
 
         <span className="max-w-full break-words text-[9px] font-black sm:text-xs">
           {item.label}
