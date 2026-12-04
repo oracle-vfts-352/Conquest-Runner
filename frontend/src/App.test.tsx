@@ -1,12 +1,29 @@
-
-import { describe, expect, it } from 'vitest'
-import { render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
 import App from './App'
 
-describe('App', () => {
-  it('renders without crashing', () => {
-    const { container } = render(<App />)
+vi.mock('./features/map/MapView', () => ({
+  default: () => <section aria-label="ConquestRunnerの地図" />,
+}))
 
-    expect(container.firstChild).not.toBeNull()
+vi.mock('./features/recording/useRouteRecorder', () => ({
+  useRouteRecorder: () => ({
+    status: 'idle',
+    route: null,
+    latestSample: null,
+    error: null,
+    warning: null,
+    start: vi.fn(),
+    stop: vi.fn(),
+    discard: vi.fn(),
+  }),
+}))
+
+describe('App', () => {
+  it('renders the ConquestRunner map and recording controls', () => {
+    render(<App />)
+    expect(screen.getByRole('heading', { name: 'ConquestRunner' })).toBeInTheDocument()
+    expect(screen.getByLabelText('ConquestRunnerの地図')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '記録を開始' })).toBeInTheDocument()
   })
 })
