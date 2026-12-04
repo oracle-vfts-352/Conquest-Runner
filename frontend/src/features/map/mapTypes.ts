@@ -9,10 +9,10 @@ import type { RouteLineProperties } from '../recording/routeGeoJson'
 
 export type TerritoryProperties = {
   id: string
-  label?: string
-  ownerId?: string
-  fillColor?: string
-  outlineColor?: string
+  isMine: boolean
+  colorIndex: number
+  areaM2: number
+  updatedAt: string
 }
 
 export type RouteFeatureCollection = FeatureCollection<

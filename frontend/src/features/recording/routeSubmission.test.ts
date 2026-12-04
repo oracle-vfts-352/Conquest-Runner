@@ -2,9 +2,12 @@
 import type { RecordedRoute } from './gpsTypes'
 import {
   IncompleteRouteError,
+  InsufficientRouteDistanceError,
+  InsufficientRouteDurationError,
   InsufficientRouteSamplesError,
   InvalidRouteTimestampError,
   MINIMUM_ROUTE_SAMPLE_COUNT,
+  MINIMUM_ROUTE_DURATION_MS,
   prepareRouteSubmission,
 } from './routeSubmission'
 
@@ -234,6 +237,43 @@ describe('routeSubmission', () => {
     expect(() =>
       prepareRouteSubmission(route),
     ).toThrow(InsufficientRouteSamplesError)
+  })
+
+  it('移動距離が200メートル未満のルートを拒否する', () => {
+    const route = createStoppedRoute()
+
+    route.samples = route.samples.map((sample) => ({
+      ...sample,
+      latitude: 34.6901,
+      longitude: 135.1955,
+    }))
+
+    expect(() =>
+      prepareRouteSubmission(route),
+    ).toThrow(InsufficientRouteDistanceError)
+  })
+
+  it('記録時間が60秒未満のルートを拒否する', () => {
+    const route = createStoppedRoute()
+    route.endedAtMs = route.startedAtMs + 59_999
+    route.samples = route.samples.map((sample, index) => ({
+      ...sample,
+      timestampMs: route.startedAtMs + index * 1_000,
+    }))
+
+    expect(() =>
+      prepareRouteSubmission(route),
+    ).toThrow(InsufficientRouteDurationError)
+  })
+
+  it('記録時間が60秒ちょうどのルートを送信できる', () => {
+    const route = createStoppedRoute()
+    route.endedAtMs =
+      route.startedAtMs + MINIMUM_ROUTE_DURATION_MS
+
+    expect(() =>
+      prepareRouteSubmission(route),
+    ).not.toThrow()
   })
 
   it('4件のGPSサンプルを送信できる', () => {

@@ -2,8 +2,11 @@
   GpsSample,
   RecordedRoute,
 } from './gpsTypes'
+import { calculateRouteDistanceMeters } from './routeMetrics'
 
 export const MINIMUM_ROUTE_SAMPLE_COUNT = 4
+export const MINIMUM_ROUTE_DISTANCE_METERS = 200
+export const MINIMUM_ROUTE_DURATION_MS = 60_000
 
 export type CaptureRouteSample = {
   latitude: number
@@ -34,6 +37,38 @@ export class InsufficientRouteSamplesError extends Error {
       `ルート送信には最低${MINIMUM_ROUTE_SAMPLE_COUNT}件のGPSサンプルが必要です。`,
     )
     this.name = 'InsufficientRouteSamplesError'
+  }
+}
+
+export class InsufficientRouteDistanceError extends Error {
+  constructor() {
+    super(
+      `ルート送信には最低${MINIMUM_ROUTE_DISTANCE_METERS}メートルの移動距離が必要です。`,
+    )
+    this.name = 'InsufficientRouteDistanceError'
+  }
+}
+
+export class InvalidRouteDistanceError extends Error {
+  constructor() {
+    super('GPSサンプルから有効なルート距離を計算できません。')
+    this.name = 'InvalidRouteDistanceError'
+  }
+}
+
+export class InsufficientRouteDurationError extends Error {
+  constructor() {
+    super(
+      `ルート送信には最低${MINIMUM_ROUTE_DURATION_MS / 1_000}秒の記録時間が必要です。`,
+    )
+    this.name = 'InsufficientRouteDurationError'
+  }
+}
+
+export class InvalidRouteDurationError extends Error {
+  constructor() {
+    super('記録開始時刻と終了時刻から有効な記録時間を計算できません。')
+    this.name = 'InvalidRouteDurationError'
   }
 }
 
@@ -95,6 +130,24 @@ export function prepareRouteSubmission(
     !hasStrictlyIncreasingTimestamps(route.samples)
   ) {
     throw new InvalidRouteTimestampError()
+  }
+
+  const durationMs = route.endedAtMs - route.startedAtMs
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    throw new InvalidRouteDurationError()
+  }
+  if (durationMs < MINIMUM_ROUTE_DURATION_MS) {
+    throw new InsufficientRouteDurationError()
+  }
+
+  const distanceMeters = calculateRouteDistanceMeters(
+    route.samples,
+  )
+  if (!Number.isFinite(distanceMeters)) {
+    throw new InvalidRouteDistanceError()
+  }
+  if (distanceMeters < MINIMUM_ROUTE_DISTANCE_METERS) {
+    throw new InsufficientRouteDistanceError()
   }
 
   return {

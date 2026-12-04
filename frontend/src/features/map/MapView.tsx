@@ -7,6 +7,7 @@ import mapboxgl, {
 import 'mapbox-gl/dist/mapbox-gl.css'
 import './MapView.css'
 import type { MapViewProps } from './mapTypes'
+import { styleTerritoryCollection } from './territoryStyle'
 
 const ROUTE_SOURCE_ID = 'conquest-runner-routes'
 const ROUTE_LAYER_ID = 'conquest-runner-route-lines'
@@ -168,7 +169,7 @@ export function MapView({
 
         map.addSource(TERRITORY_SOURCE_ID, {
           type: 'geojson',
-          data: territoriesRef.current,
+          data: styleTerritoryCollection(territoriesRef.current),
         })
 
         map.addLayer({
@@ -293,7 +294,7 @@ export function MapView({
       return
     }
 
-    territorySource.setData(territories)
+    territorySource.setData(styleTerritoryCollection(territories))
   }, [territories])
 
   useEffect(() => {
