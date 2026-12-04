@@ -47,6 +47,11 @@ event = {"rawPath": "/api/v1/health", "requestContext": {"http": {"method": "GET
 response = handler.lambda_handler(event, None)
 ```
 
+Update 2026-12-04: the lead's commit `0793d36` already changes `test_handler.py` to a
+real health event, and it passes on the merged tree. The second part of M1 (the
+import of `capture_lambda`) is settled by merging; see `docs/TEMPLATE_REVIEW.md` for
+the other thing that commit brings.
+
 **M2. A message that reaches the DLQ leaves the capture `PENDING` for good.** For a
 temporary problem the worker marks a capture `FAILED` only after it has claimed it
 three times. If it cannot read or claim the capture (DynamoDB down) or cannot read the message, no
