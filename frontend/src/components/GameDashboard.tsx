@@ -1,5 +1,9 @@
 
 import NavigationIcon from "./NavigationIcon";
+import type {
+  PlayerMeResponse,
+  TerritoriesResponse,
+} from "../api/types";
 
 type DashboardPlayer = {
   name: string;
@@ -11,12 +15,16 @@ type DashboardPlayer = {
 
 type GameDashboardProps = {
   player?: DashboardPlayer;
+  playerData?: PlayerMeResponse;
+  territoryData?: TerritoriesResponse;
   rank: number | null;
   onStartRun: () => void;
 };
 
 export default function GameDashboard({
   player,
+  playerData,
+  territoryData,
   rank,
   onStartRun,
 }: GameDashboardProps) {
@@ -81,34 +89,36 @@ export default function GameDashboard({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
 
           {/* SCORE */}
+          
           <div className="col-span-2 min-w-0 rounded-md border border-[#35516E] border-l-4 border-l-lime-400 bg-[#0A1B31] p-4 sm:col-span-1">
             <p className="text-xs font-bold tracking-wider text-slate-400">
-              TOTAL SCORE
+              CURRENT OWNED AREA
             </p>
 
             <p className="mt-2 break-words text-3xl font-black tabular-nums text-lime-400 sm:text-4xl">
-              {(player?.score ?? 0).toLocaleString()}
+              {playerData?.currentAreaM2.toLocaleString() ?? "—"}
             </p>
 
             <p className="mt-1 text-xs text-slate-400">
-              POINTS
+              m²
             </p>
           </div>
 
           {/* TERRITORIES */}
           <div className="rounded-md border border-[#35516E] border-l-4 border-l-cyan-400 bg-[#0A1B31] p-4">
             <p className="text-xs font-bold tracking-wider text-slate-400">
-              TERRITORIES
+              TERRITORY OWNERS
             </p>
 
             <p className="mt-2 text-3xl font-black tabular-nums text-cyan-400 sm:text-4xl">
-              {player?.territories ?? 0}
+              {territoryData?.features.length ?? "—"}
             </p>
 
             <p className="mt-1 text-xs text-slate-400">
-              CAPTURED
+              IN LOADED DATA
             </p>
           </div>
+
 
           {/* RANK */}
           <div className="rounded-md border border-[#35516E] bg-[#0A1B31] p-4">
