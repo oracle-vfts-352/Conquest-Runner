@@ -20,7 +20,9 @@ export type RouteRecorderApi = {
   error: RouteRecorderError | null
   warning: string | null
   start: () => void
-  stop: () => void
+  pause: () => void
+  resume: () => void
+  stop: () => RecordedRoute | null
   discard: () => void
 }
 
@@ -117,21 +119,35 @@ export function useRouteRecorder(
   const [warning, setWarning] = useState<string | null>(null)
 
   const watchIdRef = useRef<number | null>(null)
+  const pausedAtMsRef = useRef<number | null>(null)
+  const pausedDurationMsRef = useRef(0)
 
   const clearActiveWatch = useCallback(() => {
+    const watchId = watchIdRef.current
+    watchIdRef.current = null
+
     if (
-      watchIdRef.current !== null &&
+      watchId !== null &&
       typeof navigator !== 'undefined' &&
       navigator.geolocation
     ) {
-      navigator.geolocation.clearWatch(watchIdRef.current)
-      watchIdRef.current = null
+      navigator.geolocation.clearWatch(watchId)
     }
   }, [])
 
   const finishRecording = useCallback(
     (stopReason: RecordingStopReason) => {
       clearActiveWatch()
+      const endedAtMs = Date.now()
+      const pausedAtMs = pausedAtMsRef.current
+
+      if (pausedAtMs !== null) {
+        pausedDurationMsRef.current += Math.max(
+          0,
+          endedAtMs - pausedAtMs,
+        )
+        pausedAtMsRef.current = null
+      }
 
       setRoute((currentRoute) => {
         if (!currentRoute) {
@@ -140,7 +156,9 @@ export function useRouteRecorder(
 
         return {
           ...currentRoute,
-          endedAtMs: Date.now(),
+          endedAtMs,
+          pausedDurationMs: pausedDurationMsRef.current,
+          pausedAtMs: null,
           stopReason,
         }
       })
@@ -148,7 +166,7 @@ export function useRouteRecorder(
     [clearActiveWatch],
   )
 
-  const start = useCallback(() => {
+  const attachWatch = useCallback(() => {
     if (
       typeof navigator === 'undefined' ||
       !navigator.geolocation
@@ -156,28 +174,14 @@ export function useRouteRecorder(
       setStatus('error')
       setError({
         code: 'unsupported',
-        message:
-          'このブラウザーはGPS記録に対応していません。',
+        message: 'このブラウザーはGPS記録に対応していません。',
       })
-      return
+      return false
     }
 
     if (watchIdRef.current !== null) {
-      return
+      return true
     }
-
-    const startedAtMs = Date.now()
-
-    setStatus('requesting-permission')
-    setError(null)
-    setWarning(null)
-    setLatestSample(null)
-    setRoute({
-      id: createRouteId(),
-      startedAtMs,
-      endedAtMs: null,
-      samples: [],
-    })
 
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
@@ -201,8 +205,7 @@ export function useRouteRecorder(
         if (
           !Number.isFinite(sample.accuracyMeters) ||
           sample.accuracyMeters < 0 ||
-          sample.accuracyMeters >
-            POOR_ACCURACY_THRESHOLD_METERS
+          sample.accuracyMeters > POOR_ACCURACY_THRESHOLD_METERS
         ) {
           setWarning(
             'GPS精度が低下しています。開けた場所へ移動してください。',
@@ -212,8 +215,7 @@ export function useRouteRecorder(
         }
       },
       (geolocationError) => {
-        const mappedError =
-          mapGeolocationError(geolocationError)
+        const mappedError = mapGeolocationError(geolocationError)
 
         finishRecording(mappedError.stopReason)
         setStatus('error')
@@ -223,15 +225,14 @@ export function useRouteRecorder(
         enableHighAccuracy:
           options.enableHighAccuracy ??
           DEFAULT_OPTIONS.enableHighAccuracy,
-        timeout:
-          options.timeoutMs ?? DEFAULT_OPTIONS.timeoutMs,
+        timeout: options.timeoutMs ?? DEFAULT_OPTIONS.timeoutMs,
         maximumAge:
-          options.maximumAgeMs ??
-          DEFAULT_OPTIONS.maximumAgeMs,
+          options.maximumAgeMs ?? DEFAULT_OPTIONS.maximumAgeMs,
       },
     )
 
     watchIdRef.current = watchId
+    return true
   }, [
     finishRecording,
     options.enableHighAccuracy,
@@ -239,17 +240,120 @@ export function useRouteRecorder(
     options.timeoutMs,
   ])
 
-  const stop = useCallback(() => {
+  const start = useCallback(() => {
+    if (watchIdRef.current !== null || pausedAtMsRef.current !== null) {
+      return
+    }
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.geolocation
+    ) {
+      setStatus('error')
+      setError({
+        code: 'unsupported',
+        message: 'このブラウザーはGPS記録に対応していません。',
+      })
+      return
+    }
+
+    const startedAtMs = Date.now()
+    pausedDurationMsRef.current = 0
+
+    setStatus('requesting-permission')
+    setError(null)
+    setWarning(null)
+    setLatestSample(null)
+    setRoute({
+      id: createRouteId(),
+      startedAtMs,
+      endedAtMs: null,
+      pausedDurationMs: 0,
+      samples: [],
+    })
+
+    attachWatch()
+  }, [attachWatch])
+
+  const pause = useCallback(() => {
     if (watchIdRef.current === null) {
       return
     }
 
+    clearActiveWatch()
+    pausedAtMsRef.current = Date.now()
+    setRoute((currentRoute) =>
+      currentRoute
+        ? {
+            ...currentRoute,
+            pausedAtMs: pausedAtMsRef.current,
+            pausedDurationMs: pausedDurationMsRef.current,
+          }
+        : currentRoute,
+    )
+    setStatus('paused')
+  }, [clearActiveWatch])
+
+  const resume = useCallback(() => {
+    const pausedAtMs = pausedAtMsRef.current
+    if (pausedAtMs === null) {
+      return
+    }
+
+    pausedDurationMsRef.current += Math.max(
+      0,
+      Date.now() - pausedAtMs,
+    )
+    pausedAtMsRef.current = null
+
+    setRoute((currentRoute) =>
+      currentRoute
+        ? {
+            ...currentRoute,
+            pausedAtMs: null,
+            pausedDurationMs: pausedDurationMsRef.current,
+          }
+        : currentRoute,
+    )
+    setError(null)
+    setStatus('requesting-permission')
+    attachWatch()
+  }, [attachWatch])
+
+  const stop = useCallback(() => {
+    if (
+      watchIdRef.current === null &&
+      pausedAtMsRef.current === null
+    ) {
+      return null
+    }
+
+    const endedAtMs = Date.now()
+    const pausedAtMs = pausedAtMsRef.current
+    const totalPausedDurationMs =
+      pausedDurationMsRef.current +
+      (pausedAtMs === null
+        ? 0
+        : Math.max(0, endedAtMs - pausedAtMs))
+    const completedRoute = route
+      ? {
+          ...route,
+          endedAtMs,
+          pausedDurationMs: totalPausedDurationMs,
+          pausedAtMs: null,
+          stopReason: 'user' as const,
+        }
+      : null
+
     finishRecording('user')
     setStatus('stopped')
-  }, [finishRecording])
+    return completedRoute
+  }, [finishRecording, route])
 
   const discard = useCallback(() => {
     clearActiveWatch()
+    pausedAtMsRef.current = null
+    pausedDurationMsRef.current = 0
     setStatus('idle')
     setRoute(null)
     setLatestSample(null)
@@ -270,6 +374,8 @@ export function useRouteRecorder(
     error,
     warning,
     start,
+    pause,
+    resume,
     stop,
     discard,
   }

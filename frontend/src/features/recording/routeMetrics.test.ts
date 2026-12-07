@@ -113,4 +113,16 @@ describe('routeMetrics', () => {
     expect(summary.distanceMeters).toBeGreaterThan(90)
     expect(summary.distanceMeters).toBeLessThan(110)
   })
+
+  it('経過時間から一時停止時間を除外する', () => {
+    const route: RecordedRoute = {
+      id: 'paused-route',
+      startedAtMs: 1_000,
+      endedAtMs: 91_000,
+      pausedDurationMs: 30_000,
+      samples: [],
+    }
+
+    expect(createRouteSummary(route).elapsedMs).toBe(60_000)
+  })
 })

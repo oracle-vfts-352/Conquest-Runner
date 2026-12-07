@@ -88,12 +88,15 @@ export function createRouteSummary(
     isSampleAccurate(sample, maximumAccuracyMeters),
   ).length
 
-  const endTimeMs = route.endedAtMs ?? Date.now()
+  const endTimeMs =
+    route.endedAtMs ?? route.pausedAtMs ?? Date.now()
 
   return {
     elapsedMs: Math.max(
       0,
-      endTimeMs - route.startedAtMs,
+      endTimeMs -
+        route.startedAtMs -
+        (route.pausedDurationMs ?? 0),
     ),
     distanceMeters: calculateRouteDistanceMeters(
       route.samples,

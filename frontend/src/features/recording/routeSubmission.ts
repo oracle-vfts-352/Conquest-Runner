@@ -132,7 +132,10 @@ export function prepareRouteSubmission(
     throw new InvalidRouteTimestampError()
   }
 
-  const durationMs = route.endedAtMs - route.startedAtMs
+  const durationMs =
+    route.endedAtMs -
+    route.startedAtMs -
+    (route.pausedDurationMs ?? 0)
   if (!Number.isFinite(durationMs) || durationMs < 0) {
     throw new InvalidRouteDurationError()
   }

@@ -13,6 +13,7 @@ export type RecorderStatus =
   | 'idle'
   | 'requesting-permission'
   | 'recording'
+  | 'paused'
   | 'stopped'
   | 'error'
 
@@ -27,6 +28,8 @@ export type RecordedRoute = {
   id: string
   startedAtMs: number
   endedAtMs: number | null
+  pausedDurationMs?: number
+  pausedAtMs?: number | null
   samples: GpsSample[]
   stopReason?: RecordingStopReason
 }

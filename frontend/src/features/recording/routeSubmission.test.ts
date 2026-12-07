@@ -276,6 +276,26 @@ describe('routeSubmission', () => {
     ).not.toThrow()
   })
 
+  it('一時停止時間を除いた記録時間が60秒未満なら拒否する', () => {
+    const route = createStoppedRoute()
+    route.endedAtMs = route.startedAtMs + 90_000
+    route.pausedDurationMs = 30_001
+
+    expect(() =>
+      prepareRouteSubmission(route),
+    ).toThrow(InsufficientRouteDurationError)
+  })
+
+  it('一時停止30秒を除いた有効記録時間が60秒なら送信できる', () => {
+    const route = createStoppedRoute()
+    route.endedAtMs = route.startedAtMs + 90_000
+    route.pausedDurationMs = 30_000
+
+    expect(() =>
+      prepareRouteSubmission(route),
+    ).not.toThrow()
+  })
+
   it('4件のGPSサンプルを送信できる', () => {
     const route = createStoppedRoute()
     const submission =

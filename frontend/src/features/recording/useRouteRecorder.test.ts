@@ -64,6 +64,7 @@ function createGeolocationError(
 describe('useRouteRecorder', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useRealTimers()
 
     Object.defineProperty(
       navigator,
@@ -257,5 +258,68 @@ describe('useRouteRecorder', () => {
     unmount()
 
     expect(clearWatchMock).toHaveBeenCalledWith(42)
+  })
+
+  it('一時停止してGPS監視を止め、再開後も同じルートに記録する', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_700_000_000_000)
+    const { result } = renderHook(() => useRouteRecorder())
+
+    act(() => {
+      result.current.start()
+      successCallback(createPosition())
+    })
+
+    act(() => {
+      vi.advanceTimersByTime(20_000)
+      result.current.pause()
+    })
+
+    expect(result.current.status).toBe('paused')
+    expect(clearWatchMock).toHaveBeenCalledWith(42)
+
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+      result.current.resume()
+    })
+
+    expect(watchPositionMock).toHaveBeenCalledTimes(2)
+    expect(result.current.route?.pausedDurationMs).toBe(30_000)
+
+    act(() => {
+      successCallback(
+        createPosition({ longitude: 135.196 }),
+      )
+    })
+
+    expect(result.current.status).toBe('recording')
+    expect(result.current.route?.samples).toHaveLength(2)
+    expect(result.current.route?.id).toBeTruthy()
+  })
+
+  it('一時停止中に終了すると停止中の時間も記録してGPS監視を解除する', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_700_000_000_000)
+    const { result } = renderHook(() => useRouteRecorder())
+
+    act(() => {
+      result.current.start()
+    })
+
+    act(() => {
+      vi.advanceTimersByTime(15_000)
+      result.current.pause()
+    })
+
+    act(() => {
+      vi.advanceTimersByTime(45_000)
+      result.current.stop()
+    })
+
+    expect(result.current.status).toBe('stopped')
+    expect(result.current.route?.pausedDurationMs).toBe(45_000)
+    expect(result.current.route?.endedAtMs).toBe(
+      1_700_000_060_000,
+    )
   })
 })
