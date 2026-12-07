@@ -89,10 +89,11 @@ Points the lead must decide or check:
 4. **Payload limits.** The API rejects bodies over 2,000,000 bytes with `413`. API Gateway's own limit
    is 10 MB and Lambda's synchronous limit is 6 MB, so both are above ours.
 5. **Gateway-made responses differ from our error format.** A `401` from the authorizer and a `429`
-   from throttling come from API Gateway, not from our code, so their body is not
+   from throttling (if it is configured) come from API Gateway, not from our code, so their body is not
    `{"error":{"code","message"}}`. The map client must treat `401`/`429` by status code alone.
 6. **Throttling (PROPOSAL).** Set stage or route throttling so that abuse is limited. The numbers are the
    lead's decision. The API code has no rate limiting of its own (`RATE_LIMITED` is not produced by it).
+   Decided by the lead on 2026-12-07: no rate limiting in the first MVP; throttling is revisited separately.
 7. **Access logs.** Please do **not** log request bodies or the `Authorization` header in API Gateway
    access logs. The body contains the player's GPS route.
 

@@ -160,7 +160,8 @@ all of them are listed with their reasons in `docs/API_CONTRACT_CHANGES.md`.
 
 **Not included**
 - Capture history and leaderboard endpoints.
-- Stage-prefixed paths (`/prod/api/v1/...`), rate limiting, CORS, authorizer: infrastructure.
+- Rate limiting: not implemented, in the code or in the template (lead's decision of 2026-12-07). The error code `RATE_LIMITED` is reserved and never returned.
+- Stage-prefixed paths (`/prod/api/v1/...`), CORS, authorizer: infrastructure.
 - Backend CI job (the workflow file belongs to the technical lead).
 
 **Worker** (not part of this folder)

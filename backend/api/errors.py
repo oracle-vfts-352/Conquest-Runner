@@ -8,9 +8,13 @@ Codes under "Proposed" are NOT in the contract yet and need team agreement.
 INVALID_REQUEST = "INVALID_REQUEST"
 INVALID_ROUTE = "INVALID_ROUTE"  # geometry problems: reported later by the worker
 IDEMPOTENCY_KEY_CONFLICT = "IDEMPOTENCY_KEY_CONFLICT"
-RATE_LIMITED = "RATE_LIMITED"
 INTERNAL_ERROR = "INTERNAL_ERROR"
 UNAUTHORIZED = "UNAUTHORIZED"  # in the 401 example, but missing from the table in 6.2
+
+# --- Reserved: listed in the contract, but nothing returns it ---
+# No rate limiting in the first MVP (lead, 2026-12-07). Do not use this code until the
+# contract and the infrastructure have a real limit behind it.
+RATE_LIMITED = "RATE_LIMITED"
 
 # --- Proposed (unfinished: not in the contract yet) ---
 CAPTURE_NOT_FOUND = "CAPTURE_NOT_FOUND"  # HTTP 404

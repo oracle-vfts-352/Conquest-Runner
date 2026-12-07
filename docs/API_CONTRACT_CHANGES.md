@@ -107,7 +107,7 @@ contract change; the code needs only a one-line change in `errors.py` and its te
 - API Lambda permissions: DynamoDB `GetItem`, `PutItem`, `UpdateItem` on the capture table;
   SQS `SendMessage` on the queue. No S3 permission is needed for the API any more.
 - Environment variables (names proposed): `CAPTURE_QUEUE_URL`, `CAPTURES_TABLE_NAME`.
-- Authorizer, CORS, throttling, and a dead-letter queue.
+- Authorizer, CORS and a dead-letter queue. (Throttling was listed here before; the lead decided on 2026-12-07 that the first MVP has none.)
 
 ## 7. Open points for the worker owner
 

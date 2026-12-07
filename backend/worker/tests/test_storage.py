@@ -565,3 +565,48 @@ def test_the_reserved_word_check_notices_a_mistake():
     assert reserved_hits("begins_with(PK, :p) AND SK = :sk") == set()
     assert reserved_hits("attribute_not_exists(PK) OR result = :r") == {"result"}
     assert {"ERROR", "RESULT", "STATUS"} <= RESERVED
+
+
+# --- the actions in the transaction and the worker IAM policy ----------------------------------------
+
+# TransactWriteItems has no IAM action of its own. DynamoDB checks the action of every
+# item inside it: Update needs dynamodb:UpdateItem, Put needs dynamodb:PutItem, Delete needs
+# dynamodb:DeleteItem and ConditionCheck needs dynamodb:ConditionCheckItem. The WorkerFunction
+# policy in infrastructure/template.yaml grants only dynamodb:GetItem, UpdateItem and Scan.
+# moto does not enforce IAM, so this test is the reminder.
+
+
+def commit_shapes():
+    """The kinds of transaction commit_capture builds, from one write to the largest."""
+    land = box(135.1, 34.6, 135.2, 34.7)
+    many = [
+        write(f"owner{number}", land, number if number % 2 else None)
+        for number in range(storage.MAX_TRANSACTION_ACTIONS - 1)
+    ]
+    return {
+        "a new territory": [write("alice", land, None)],
+        "an existing territory": [write("alice", land, 4)],
+        "a territory that lost all its land": [write("bob", None, 4, area=0.0)],
+        "a new and a shrunk territory": [
+            write("alice", land, None),
+            write("bob", None, 4, area=0.0),
+        ],
+        "the most writes one transaction may hold": many,
+    }
+
+
+@pytest.mark.parametrize("shape", list(commit_shapes()))
+def test_commit_capture_sends_only_update_actions(world, fake, shape):
+    fake.answers["transact_write_items"].append({})
+    commit(world, commit_shapes()[shape])
+    items = fake.calls[0][1]["TransactItems"]
+    kinds = {kind for item in items for kind in item}
+    assert kinds == {"Update"}, (
+        f"commit_capture now sends {sorted(kinds)} for {shape}. "
+        "TransactWriteItems has no IAM action of its own: DynamoDB checks each item "
+        "(Put: dynamodb:PutItem, Delete: dynamodb:DeleteItem, "
+        "ConditionCheck: dynamodb:ConditionCheckItem). "
+        "The WorkerFunction policy in infrastructure/template.yaml only grants "
+        "dynamodb:GetItem, UpdateItem and Scan. Review that policy, "
+        "then update this test."
+    )

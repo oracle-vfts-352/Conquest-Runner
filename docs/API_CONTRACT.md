@@ -2,7 +2,7 @@
 
 **Status:** MVP contract — core decisions confirmed by the technical lead; integration with the map client still to be verified  
 **Scope:** Initial HTTP API for ConquestRunner  
-**Last updated:** 2026-12-03 (territory and player endpoints, polling guidance and the new rejection codes agreed by the coordinator: sections 5A, 6.2 and 10.1b)
+**Last updated:** 2026-12-07 (no rate limiting in the first MVP: sections 4.2, 4.5, 4.6, 6.2 and 10.2; earlier on 2026-12-03: territory and player endpoints, polling guidance and the new rejection codes agreed by the coordinator: sections 5A, 6.2 and 10.1b)
 
 ---
 
@@ -109,7 +109,7 @@ The body contains **only** `route`. The example contains too few samples to be a
 - `accuracyMeters` must be a non-negative finite number.
 - The number of samples must be **at least 4** and **at most 10,000**. More than 10,000 returns `413`.
 - The request body must not exceed **2,000,000 bytes**. A larger body returns `413`.
-- The server also enforces request-rate limits (API Gateway throttling).
+- The first MVP does **not** limit the request rate: the API code has no rate limiting and no API Gateway throttling is configured. The body size and sample count limits above are the only request limits.
 - Structural validation happens before the request is accepted for processing.
 - Route geometry, loop closure, distance, area, speed and ownership validation are performed by the worker according to `docs/GAME_RULES.md`.
 
@@ -254,18 +254,9 @@ Example:
 }
 ```
 
-**`429 Too Many Requests` — request rate limit exceeded**
+**`429 Too Many Requests` — not returned in the first MVP**
 
-Example:
-
-```json
-{
-  "error": {
-    "code": "RATE_LIMITED",
-    "message": "Too many requests. Please try again later."
-  }
-}
-```
+No code in this API produces `429` or the code `RATE_LIMITED`, and no throttling is configured (decided by the technical lead, 2026-12-07; API Gateway throttling will be looked at separately). If throttling is added later, a `429` would be made by API Gateway and its body would not use the JSON error format of this section (see section 6.2). Clients should handle any `429` by status code: wait, then retry with the same key.
 
 **`503 Service Unavailable` — the request cannot currently be accepted**
 
@@ -300,7 +291,7 @@ The body uses code `INTERNAL_ERROR` and a generic message. No stack trace, excep
 | `401` | `UNAUTHORIZED` | Missing or invalid access token (the body may be produced by the API Gateway authorizer and can differ) | Refresh the token or sign in again, then retry with the same key |
 | `409` | `IDEMPOTENCY_KEY_CONFLICT` | The same key was already used with a different body | A client bug. A different route needs a new key. Do not retry |
 | `413` | `INVALID_REQUEST` | More than 10,000 samples, body over 2,000,000 bytes, or too large after compression | Do not retry unchanged. Reduce the number of samples |
-| `429` | `RATE_LIMITED` | Request rate limit exceeded | Wait, then retry with the same key |
+| `429` | (none) | **Not returned in the first MVP** (no rate limiting, no throttling configured). If API Gateway throttling is added later, it would return the `429` itself | Handle by status code: wait, then retry with the same key |
 | `503` | `INTERNAL_ERROR` | Nothing was accepted: the database or the queue is unavailable | Retry with the **same** key after a short wait (for example 1, 2 and 4 seconds, then stop and tell the user) |
 | `500` | `INTERNAL_ERROR` | Unexpected error | Retry later with the same key. If it persists, report it |
 
@@ -546,7 +537,7 @@ Error messages are for display and diagnosis. Clients should branch on error cod
 | `CAPTURE_NOT_FOUND` | 404 | The capture does not exist or is not visible to the caller |
 | `NOT_FOUND` | 404 | The path or method is not handled by the API |
 | `IDEMPOTENCY_KEY_CONFLICT` | 409 | A key was reused with different request content |
-| `RATE_LIMITED` | 429 | Request rate limit exceeded |
+| `RATE_LIMITED` | 429 | **Reserved. Not implemented: no code returns it in the first MVP.** It is listed only so that the name is not reused for something else |
 | `INTERNAL_ERROR` | 500, 503 | Unexpected internal error, or the request could not be accepted at this time |
 | `TERRITORY_LIMIT_EXCEEDED` | 400 | **Proposed.** `GET /api/v1/territories` would return more than the response cap. Use a smaller bbox |
 | `INVALID_ROUTE` | (status `REJECTED`) | Route or polygon geometry is invalid (set by the worker) |
@@ -561,7 +552,7 @@ Error messages are for display and diagnosis. Clients should branch on error cod
 
 Codes with an HTTP status are returned directly by the API. The worker's codes appear inside the `error` object of a `REJECTED` or `FAILED` capture status (section 5). The API itself does not use `INVALID_ROUTE`.
 
-**Responses produced by API Gateway, not by the Lambda.** These do not use the JSON error format above and must be handled by the client generically: a path or method with no route, a missing or invalid token (authorizer), and request throttling. Do not rely on their body shape. The status codes are `404`, `401` and `429`.
+**Responses produced by API Gateway, not by the Lambda.** These do not use the JSON error format above and must be handled by the client generically: a path or method with no route, a missing or invalid token (authorizer), and request throttling if it is configured (it is not in the first MVP). Do not rely on their body shape. The status codes are `404`, `401` and, only if throttling is added, `429`.
 
 The worker keeps finer internal reasons for logs and tests and maps each one to a code in this table (`backend/worker/validation.py`, `CONTRACT_CODE`). Clients must show a generic message for an unknown code.
 
@@ -734,7 +725,7 @@ The following must be agreed and documented before full integration or productio
 2. Retention of idempotency records and capture records, and cleanup of captures left in `RECEIVED`.
 3. Exact response schema for `result` and `error` of each status (the worker owner).
 4. Whether the health and ready checks are public. (Decided 2026-11-26: health does not check dependencies; ready checks the configuration only.)
-5. Request-rate limits, and confirmation of the request body limit (2,000,000 bytes) and the minimum of 4 samples.
+5. Request-rate limits: **decided 2026-12-07, none in the first MVP** (no application-level rate limiting; API Gateway throttling to be revisited separately). Still to confirm: the request body limit (2,000,000 bytes) and the minimum of 4 samples.
 6. Exact SQS message schema and versioning, queue `MaximumMessageSize` (1048576), encryption, dead-letter queue and retention.
 7. Worker retry and reconciliation behavior.
 8. Atomicity and recovery strategy for ownership changes and capture status.
