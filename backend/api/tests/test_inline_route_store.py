@@ -1,12 +1,13 @@
-﻿import json
+import json
 import random
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import FakeCaptureRepository
+
 from capture_service import CaptureService
 from config import MAX_MESSAGE_BYTES, MAX_SAMPLES
 from errors import INVALID_REQUEST, ApiError
-from fakes import FakeCaptureRepository
 from inline_route_store import ENCODING, InlineRouteStore, unpack_route
 from models import GpsSample
 from ports import RoutePayload

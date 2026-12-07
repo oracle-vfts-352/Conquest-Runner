@@ -1,10 +1,11 @@
-﻿import base64
+import base64
 import json
 import logging
 
 import pytest
-from capture_service import CaptureService
 from fakes import FakeCaptureQueue, FakeCaptureRepository, FakeRouteStore
+
+from capture_service import CaptureService
 from http_api import handle_request
 
 KEY = "key-0001-abcdef"

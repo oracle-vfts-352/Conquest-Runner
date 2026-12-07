@@ -1,4 +1,4 @@
-﻿"""In-memory stand-ins for DynamoDB, S3 and SQS.
+"""In-memory stand-ins for DynamoDB, S3 and SQS.
 
 These are test fakes only. They are NOT real server data and never contact AWS.
 Setting `fail = True` makes a fake behave as if the service were down.

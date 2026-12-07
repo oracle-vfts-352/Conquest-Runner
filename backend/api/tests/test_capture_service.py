@@ -1,7 +1,9 @@
-﻿from dataclasses import replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fakes import FakeCaptureQueue, FakeCaptureRepository, FakeRouteStore
+
 from capture_service import CaptureService, derive_capture_id
 from errors import (
     CAPTURE_NOT_FOUND,
@@ -9,7 +11,6 @@ from errors import (
     INTERNAL_ERROR,
     ApiError,
 )
-from fakes import FakeCaptureQueue, FakeCaptureRepository, FakeRouteStore
 from models import GpsSample
 from ports import (
     FAILED,

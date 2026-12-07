@@ -1,4 +1,4 @@
-﻿"""Data types shared inside the API layer."""
+"""Data types shared inside the API layer."""
 
 from dataclasses import dataclass
 from datetime import datetime

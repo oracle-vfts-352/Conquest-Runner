@@ -1,4 +1,4 @@
-﻿"""The HTTP layer: turns an API Gateway HTTP API event into a response.
+"""The HTTP layer: turns an API Gateway HTTP API event into a response.
 
 It reads the request, checks who is calling, and calls the CaptureService.
 It does not contain game or storage logic.
@@ -17,6 +17,7 @@ from capture_service import CaptureService
 from config import MAX_BODY_BYTES
 from errors import INTERNAL_ERROR, INVALID_REQUEST, UNAUTHORIZED, ApiError
 from request_validation import parse_capture_body
+from territory_api import TerritoryService, parse_bbox
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ NOT_FOUND = "NOT_FOUND"
 
 CAPTURES_PATH = "/api/v1/captures"
 HEALTH_PATH = "/api/v1/health"
+TERRITORIES_PATH = "/api/v1/territories"
+PLAYER_ME_PATH = "/api/v1/players/me"
 CAPTURE_ID_PATTERN = re.compile(r"/api/v1/captures/([A-Za-z0-9_-]{1,100})")
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,128}")
 
@@ -123,7 +126,10 @@ def _submit_capture(
 
 
 def _route(
-    event: dict, service: CaptureService, max_body_bytes: int
+    event: dict,
+    service: CaptureService,
+    max_body_bytes: int,
+    territories: TerritoryService | None = None,
 ) -> tuple[int, dict]:
     method = _dig(event, "requestContext", "http", "method")
     path = event.get("rawPath")
@@ -138,6 +144,16 @@ def _route(
     if method == "POST" and path == CAPTURES_PATH:
         return _submit_capture(event, service, max_body_bytes)
 
+    if method == "GET" and path in (TERRITORIES_PATH, PLAYER_ME_PATH):
+        if territories is None:
+            raise ApiError(404, NOT_FOUND, "The requested resource was not found.")
+        player_id = _player_id(event)
+        if path == PLAYER_ME_PATH:
+            return 200, territories.get_player(player_id)
+        query = event.get("queryStringParameters")
+        bbox = parse_bbox(query.get("bbox") if isinstance(query, dict) else None)
+        return 200, territories.get_territories(player_id, bbox)
+
     match = CAPTURE_ID_PATTERN.fullmatch(path)
     if method == "GET" and match:
         return 200, service.get_status(_player_id(event), match.group(1))
@@ -146,13 +162,16 @@ def _route(
 
 
 def handle_request(
-    event: dict, service: CaptureService, max_body_bytes: int = MAX_BODY_BYTES
+    event: dict,
+    service: CaptureService,
+    max_body_bytes: int = MAX_BODY_BYTES,
+    territories: TerritoryService | None = None,
 ) -> dict:
     """Handle one API Gateway event and return an API Gateway response."""
     request_id = _dig(event, "requestContext", "requestId")
 
     try:
-        status_code, body = _route(event, service, max_body_bytes)
+        status_code, body = _route(event, service, max_body_bytes, territories)
     except ApiError as error:
         status_code, body = error.status_code, error.to_body()
     except Exception as error:  # noqa: BLE001 - the last safety net: never leak details

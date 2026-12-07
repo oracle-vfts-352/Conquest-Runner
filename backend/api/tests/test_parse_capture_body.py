@@ -1,4 +1,5 @@
-﻿import pytest
+import pytest
+
 from errors import (
     INVALID_REQUEST,
     ApiError,

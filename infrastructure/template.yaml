@@ -1,4 +1,5 @@
-﻿AWSTemplateFormatVersion: "2010-09-09"
+﻿
+AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: ConquestRunner serverless application
 
@@ -54,11 +55,44 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
-  # Capture queue
+  # Capture queue (FIFO: one message group "world")
   CaptureQueue:
     Type: AWS::SQS::Queue
     Properties:
+      QueueName: !Sub "${AWS::StackName}-captures.fifo"
+      FifoQueue: true
+      ContentBasedDeduplication: false
       MaximumMessageSize: 1048576
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt CaptureDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  # Capture dead-letter queue
+  CaptureDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-captures-dlq.fifo"
+      FifoQueue: true
+      MaximumMessageSize: 1048576
+      MessageRetentionPeriod: 1209600
+
+  # Alarm when a message reaches the DLQ
+  CaptureDeadLetterQueueAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A capture message is in the dead-letter queue and needs the manual procedure
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt CaptureDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
 
   # HTTP API and JWT authentication
   HttpApi:
@@ -104,6 +138,7 @@ Resources:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
+                - dynamodb:Scan
               Resource: !GetAtt CapturesTable.Arn
             - Effect: Allow
               Action:
@@ -150,6 +185,52 @@ Resources:
               Authorizer: CognitoJwtAuthorizer
             PayloadFormatVersion: "2.0"
 
+        GetPlayerMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/players/me
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+            PayloadFormatVersion: "2.0"
+
+        GetTerritories:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/territories
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+            PayloadFormatVersion: "2.0"
+
+  # Capture worker (processes one FIFO message at a time)
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/worker/
+      Handler: handler.lambda_handler
+      Timeout: 60
+      MemorySize: 1024
+      Environment:
+        Variables:
+          CAPTURES_TABLE_NAME: !Ref CapturesTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:Scan
+              Resource: !GetAtt CapturesTable.Arn
+      Events:
+        CaptureMessages:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt CaptureQueue.Arn
+            BatchSize: 1
+
 Outputs:
   ApiUrl:
     Description: ConquestRunner HTTP API URL
@@ -170,3 +251,7 @@ Outputs:
   CaptureQueueUrl:
     Description: SQS capture queue URL
     Value: !Ref CaptureQueue
+
+  CaptureDeadLetterQueueUrl:
+    Description: SQS capture dead-letter queue URL
+    Value: !Ref CaptureDeadLetterQueue

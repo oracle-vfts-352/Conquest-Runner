@@ -1,4 +1,4 @@
-﻿"""Interfaces (ports) that the capture service depends on.
+"""Interfaces (ports) that the capture service depends on.
 
 The real implementations (DynamoDB, SQS) are in their own modules. Tests use the
 in-memory fakes in tests/fakes.py, so no AWS account is needed.

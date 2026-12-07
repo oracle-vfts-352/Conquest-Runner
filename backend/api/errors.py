@@ -1,4 +1,4 @@
-﻿"""API error codes and the exception used to report them.
+"""API error codes and the exception used to report them.
 
 Codes under "In the contract" appear in docs/API_CONTRACT.md (sections 4.5 and 6.2).
 Codes under "Proposed" are NOT in the contract yet and need team agreement.
@@ -14,6 +14,7 @@ UNAUTHORIZED = "UNAUTHORIZED"  # in the 401 example, but missing from the table 
 
 # --- Proposed (unfinished: not in the contract yet) ---
 CAPTURE_NOT_FOUND = "CAPTURE_NOT_FOUND"  # HTTP 404
+TERRITORY_LIMIT_EXCEEDED = "TERRITORY_LIMIT_EXCEEDED"  # HTTP 400 (contract 5A.2)
 
 
 class ApiError(Exception):

@@ -1,4 +1,4 @@
-﻿"""Check that the API works when only the deployment modules are present.
+"""Check that the API works when only the deployment modules are present.
 
 Copies the modules listed in MODULES into an empty temporary folder, starts a
 clean Python process (isolated mode: no tests, no pytest, no AWS configuration),

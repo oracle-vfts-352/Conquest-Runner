@@ -1,4 +1,4 @@
-﻿"""Structural validation of capture requests.
+"""Structural validation of capture requests.
 
 This checks the shape and ranges of the data only. Loop closure, distance,
 area, and speed rules belong to the worker (see docs/GAME_RULES.md).

@@ -1,7 +1,8 @@
-﻿import json
+import json
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
+
 from errors import INVALID_REQUEST, ApiError
 from ports import CaptureMessage, QueueUnavailableError, RoutePayload
 from sqs_queue import SqsCaptureQueue, serialize_message
@@ -96,3 +97,34 @@ def test_connection_failure_becomes_queue_unavailable():
 
     with pytest.raises(QueueUnavailableError):
         queue.send(MESSAGE)
+
+
+def test_standard_queue_gets_no_fifo_arguments():
+    client = FakeSqsClient()
+
+    SqsCaptureQueue(client, "https://example.invalid/queue").send(MESSAGE)
+
+    assert set(client.calls[0]) == {"QueueUrl", "MessageBody"}
+
+
+def test_fifo_queue_gets_one_group_and_the_capture_id_as_deduplication_id():
+    client = FakeSqsClient()
+
+    SqsCaptureQueue(client, "https://example.invalid/captures.fifo").send(MESSAGE)
+
+    call = client.calls[0]
+    assert call["MessageGroupId"] == "world"
+    assert call["MessageDeduplicationId"] == "capture_abc"
+    assert json.loads(call["MessageBody"])["captureId"] == "capture_abc"
+
+
+def test_fifo_deduplication_id_fits_the_sqs_limit_for_real_capture_ids():
+    from capture_service import derive_capture_id
+
+    capture_id = derive_capture_id("player-1", "key-0001-abcdef")
+    client = FakeSqsClient()
+    message = CaptureMessage(capture_id, "player-1", MESSAGE.route)
+
+    SqsCaptureQueue(client, "https://example.invalid/captures.fifo").send(message)
+
+    assert len(client.calls[0]["MessageDeduplicationId"]) <= 128

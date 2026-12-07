@@ -1,4 +1,4 @@
-﻿"""The capture service: the rules for accepting a capture and reporting its status.
+"""The capture service: the rules for accepting a capture and reporting its status.
 
 It knows nothing about HTTP, DynamoDB, S3 or SQS. It only uses the interfaces
 in ports.py, so it can be tested without AWS.

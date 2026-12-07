@@ -1,4 +1,4 @@
-﻿"""Puts the route inside the queue message: JSON -> gzip -> base64.
+"""Puts the route inside the queue message: JSON -> gzip -> base64.
 
 This is the technical lead's decision for the MVP (no S3 bucket). The
 RouteStore interface is kept, so S3 can be added later without changing the

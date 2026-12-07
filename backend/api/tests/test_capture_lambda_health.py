@@ -1,12 +1,13 @@
-﻿"""Health (alive) and ready (configuration) checks of the Lambda entry point.
+"""Health (alive) and ready (configuration) checks of the Lambda entry point.
 
 No AWS is contacted. The AWS client factory is replaced by a fake.
 """
 
 import json
 
-import capture_lambda
 import pytest
+
+import capture_lambda
 from capture_lambda import (
     QUEUE_URL_ENV,
     READY_PATH,

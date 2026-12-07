@@ -1,4 +1,4 @@
-﻿from errors import INVALID_REQUEST, ApiError
+from errors import INVALID_REQUEST, ApiError
 
 
 def test_api_error_keeps_status_code_and_code():

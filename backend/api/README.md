@@ -1,4 +1,4 @@
-﻿# ConquestRunner 窶・Backend API (`backend/api/`)
+# ConquestRunner — Backend API (`backend/api/`)
 
 The Python API layer for ConquestRunner. It receives route submissions from
 authenticated players, validates the request structure, and starts asynchronous
@@ -24,21 +24,23 @@ Related documents:
 | `POST` | `/api/v1/captures` | Validate a route and queue it for processing |
 | `GET` | `/api/v1/captures/{captureId}` | Return the status of the caller's own capture |
 | `GET` | `/api/v1/health` | Alive check. Returns `{"status": "healthy"}` without building the service, so it works even if the configuration is missing |
+| `GET` | `/api/v1/players/me` | The caller's net owned area (`currentAreaM2`, `territoryUpdatedAt`). Not finished: not deployed, no API Gateway route yet |
+| `GET` | `/api/v1/territories` | GeoJSON of all owners, optional `?bbox=`. `isMine` + `colorIndex` only, never a user ID. Not finished: no geometry simplification, reads the table with a Scan (MVP size only), not deployed, no API Gateway route yet |
 | `GET` | `/api/v1/ready` | Readiness check. `200 {"status": "ready"}` when the configuration is complete, otherwise `503` |
 
 ## How a submission flows
 
 ```
-Client 笏笏POST笏笏> API Gateway (JWT authorizer) 笏笏> http_api.handle_request
-                                                     笏・identity = verified "sub" claim
-                                                     笏・validate header + body
-                                                     笆ｼ
+Client ──POST──> API Gateway (JWT authorizer) ──> http_api.handle_request
+                                                     │ identity = verified "sub" claim
+                                                     │ validate header + body
+                                                     ▼
                                               CaptureService.submit
-                                                     笏・1. record  (status RECEIVED, internal only)
-                                                     笏・2. pack the route (JSON -> gzip -> base64)
-                                                     笏・3. send ONE message to SQS
-                                                     笏・4. status -> PENDING
-                                                     笆ｼ
+                                                     │ 1. record  (status RECEIVED, internal only)
+                                                     │ 2. pack the route (JSON -> gzip -> base64)
+                                                     │ 3. send ONE message to SQS
+                                                     │ 4. status -> PENDING
+                                                     ▼
                               202 Accepted  (only after step 3 succeeded)
 ```
 
@@ -65,6 +67,7 @@ Client 笏笏POST笏笏> API Gateway (JWT authorizer) 笏笏> http_a
 | `capture_lambda.py` | Wires everything for Lambda: reads the environment variables, creates AWS clients on the first request, calls `http_api.handle_request` |
 | `errors.py` | Error codes and `ApiError` |
 | `models.py`, `config.py` | `GpsSample` type; limits |
+| `scripts/smoke_test.py` | Smoke test for a **deployed** API (not run on real AWS yet): see `docs/SMOKE_TEST.md`. Not part of the Lambda package |
 | `tests/` | Unit tests. `tests/fakes.py` holds in-memory test fakes |
 
 `handler.py` belongs to the technical lead and is **not changed** in this folder. When it is
@@ -111,7 +114,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Expected result: all tests pass (currently 184).
+Expected result: all tests pass (currently 283).
 
 Lint and format checks (run from `backend/api`, not from the repository root):
 
@@ -119,6 +122,9 @@ Lint and format checks (run from `backend/api`, not from the repository root):
 python -m ruff check .
 python -m ruff format --check .
 ```
+
+After a deployment, `docs/SMOKE_TEST.md` and `scripts/smoke_test.py` check the live API with a test account
+(the token is read from an environment variable and never printed).
 
 Dependencies are kept separate from the worker's:
 `requirements.txt` is what the Lambda needs (`boto3`), `requirements-dev.txt`
@@ -153,7 +159,7 @@ all of them are listed with their reasons in `docs/API_CONTRACT_CHANGES.md`.
 - The shapes of the worker's `result` / `error`, and the status transitions in `docs/CAPTURE_RECORD_PROPOSAL.md`.
 
 **Not included**
-- Player stats, capture history and leaderboard endpoints.
+- Capture history and leaderboard endpoints.
 - Stage-prefixed paths (`/prod/api/v1/...`), rate limiting, CORS, authorizer: infrastructure.
 - Backend CI job (the workflow file belongs to the technical lead).
 

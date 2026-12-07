@@ -1,11 +1,12 @@
-﻿import json
+import json
 import logging
 import subprocess
 import sys
 from pathlib import Path
 
-import capture_lambda
 import pytest
+
+import capture_lambda
 from inline_route_store import unpack_route
 from ports import RoutePayload
 

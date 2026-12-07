@@ -1,4 +1,4 @@
-﻿"""Stores capture records in Amazon DynamoDB.
+"""Stores capture records in Amazon DynamoDB.
 
 THE TABLE DESIGN BELOW IS A PROPOSAL. It starts from the key layout for capture
 metadata in docs/DATA_MODEL.md section 3 (the lead's draft) and is explained in
@@ -29,6 +29,7 @@ from decimal import Decimal
 
 from boto3.dynamodb.types import TypeDeserializer
 from botocore.exceptions import BotoCoreError, ClientError
+
 from capture_service import format_timestamp
 from ports import PENDING, RECEIVED, CaptureRecord, StorageUnavailableError
 
