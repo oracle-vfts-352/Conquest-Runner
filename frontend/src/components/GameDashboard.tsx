@@ -1,5 +1,9 @@
-
+import type { ReactNode } from "react";
 import NavigationIcon from "./NavigationIcon";
+import type {
+  PlayerMeResponse,
+  TerritoriesResponse,
+} from "../api/types";
 
 type DashboardPlayer = {
   name: string;
@@ -11,14 +15,20 @@ type DashboardPlayer = {
 
 type GameDashboardProps = {
   player?: DashboardPlayer;
+  playerData?: PlayerMeResponse;
+  territoryData?: TerritoriesResponse;
   rank: number | null;
   onStartRun: () => void;
+  mapContent?: ReactNode;
 };
 
 export default function GameDashboard({
   player,
+  playerData,
+  territoryData,
   rank,
   onStartRun,
+  mapContent,
 }: GameDashboardProps) {
   const playerName = player?.name ?? "Guest Runner";
   const playerAvatar = player?.avatar ?? "🏃";
@@ -81,34 +91,36 @@ export default function GameDashboard({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
 
           {/* SCORE */}
+          
           <div className="col-span-2 min-w-0 rounded-md border border-[#35516E] border-l-4 border-l-lime-400 bg-[#0A1B31] p-4 sm:col-span-1">
             <p className="text-xs font-bold tracking-wider text-slate-400">
-              TOTAL SCORE
+              CURRENT OWNED AREA
             </p>
 
             <p className="mt-2 break-words text-3xl font-black tabular-nums text-lime-400 sm:text-4xl">
-              {(player?.score ?? 0).toLocaleString()}
+              {playerData?.currentAreaM2.toLocaleString() ?? "—"}
             </p>
 
             <p className="mt-1 text-xs text-slate-400">
-              POINTS
+              m²
             </p>
           </div>
 
           {/* TERRITORIES */}
           <div className="rounded-md border border-[#35516E] border-l-4 border-l-cyan-400 bg-[#0A1B31] p-4">
             <p className="text-xs font-bold tracking-wider text-slate-400">
-              TERRITORIES
+              TERRITORY OWNERS
             </p>
 
             <p className="mt-2 text-3xl font-black tabular-nums text-cyan-400 sm:text-4xl">
-              {player?.territories ?? 0}
+              {territoryData?.features.length ?? "—"}
             </p>
 
             <p className="mt-1 text-xs text-slate-400">
-              CAPTURED
+              IN LOADED DATA
             </p>
           </div>
+
 
           {/* RANK */}
           <div className="rounded-md border border-[#35516E] bg-[#0A1B31] p-4">
@@ -136,79 +148,42 @@ export default function GameDashboard({
       <div className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_290px]">
 
         {/* MAP PLACEHOLDER */}
-        <div className="relative flex min-h-[340px] flex-col overflow-hidden rounded-md border border-[#345477] bg-[#102B40] sm:min-h-[520px]">
-
-          {/* Decorative grid — not GPS data */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 opacity-40"
-            style={{
-              backgroundImage:
-                "linear-gradient(35deg, transparent 47%, #33516A 48%, #33516A 50%, transparent 51%), linear-gradient(125deg, transparent 47%, #294961 48%, #294961 50%, transparent 51%), linear-gradient(#1B394B 1px, transparent 1px), linear-gradient(90deg, #1B394B 1px, transparent 1px)",
-              backgroundSize:
-                "160px 160px, 210px 210px, 32px 32px, 32px 32px",
-            }}
-          />
+        {/* TERRITORY MAP */}
+        <div className="relative flex min-h-[340px] flex-col overflow-hidden rounded-md border border-[#345477] bg-[#102B40]">
 
           {/* MAP HEADER */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[#35516E] bg-[#071426]/90 p-4">
-
+          <div className="flex items-center justify-between border-b border-[#35516E] bg-[#071426] p-4">
             <div>
               <p className="text-sm font-black tracking-wider text-cyan-400">
                 TERRITORY MAP
               </p>
 
               <p className="mt-1 text-xs text-slate-400">
-                Waiting for GPS integration
+                {mapContent
+                  ? "Interactive map"
+                  : "Map preview"}
               </p>
             </div>
-
-            <span className="border border-yellow-400/30 px-2 py-1 text-[10px] font-bold tracking-wider text-yellow-300">
-              PREVIEW ONLY
-            </span>
           </div>
 
-          {/* MAP CENTER */}
-          <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 px-5 py-8 text-center">
+          {/* MAP CONTENT */}
+          {mapContent ?? (
+            <div className="flex min-h-[340px] flex-1 flex-col items-center justify-center gap-4 p-5 text-center">
+              <h3 className="text-xl font-black">
+                YOUR CONQUEST STARTS HERE
+              </h3>
 
-            <div className="flex h-20 w-20 items-center justify-center rounded-md border border-cyan-400/40 bg-[#071426]/80 text-cyan-400">
-              <svg
-                width="38"
-                height="38"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="8" />
-                <circle cx="12" cy="12" r="3" />
-                <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
-              </svg>
+              <p className="text-sm text-slate-300">
+                Map is not connected in preview mode.
+              </p>
             </div>
-
-            <h3 className="text-xl font-black tracking-wide">
-              YOUR CONQUEST STARTS HERE
-            </h3>
-
-            <p className="max-w-sm text-sm leading-relaxed text-slate-300">
-              Your GPS route, location and captured
-              territories will appear here when the
-              map component is connected.
-            </p>
-          </div>
+          )}
 
           {/* MAP STATUS */}
-          <div className="relative z-10 flex flex-wrap justify-between gap-3 border-t border-[#35516E] bg-[#071426]/95 p-3 text-[10px] font-semibold tracking-wide text-slate-300">
-
-            <span className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-yellow-400" />
-              GPS: NOT CONNECTED
-            </span>
-
-            <span>MAP PENDING</span>
+          <div className="border-t border-[#35516E] bg-[#071426] p-3 text-xs text-slate-300">
+            {mapContent
+              ? "MAP ENABLED — START RUN TO TRACK GPS"
+              : "MAP PREVIEW"}
           </div>
         </div>
 
@@ -300,7 +275,7 @@ export default function GameDashboard({
             </button>
 
             <p className="mt-3 text-center text-xs text-slate-400">
-              UI preview — real tracking is not enabled.
+              Press START RUN to begin your session.
             </p>
           </div>
 

@@ -1,11 +1,13 @@
-
+import type { PlayerMeResponse } from "../api/types";
 import { useState } from "react";
 import type { ProfilePlayer } from "./PlayerSettings";
 import NavigationIcon from "./NavigationIcon";
 
 type PersonalProfileProps = {
   player: ProfilePlayer | undefined;
+  playerData?: PlayerMeResponse;
   rank: number | null;
+  isPreview?: boolean;
   onSave: (player: ProfilePlayer) => void;
   onAchievements: () => void;
   onManagePlayers: () => void;
@@ -23,7 +25,9 @@ const colors = [
 
 export default function PersonalProfile({
   player,
+  playerData,
   rank,
+  isPreview = false,
   onSave,
   onAchievements,
   onManagePlayers,
@@ -37,21 +41,11 @@ export default function PersonalProfile({
   const [openSection, setOpenSection] =
     useState<string | null>(null);
 
-  if (!player) {
-    return (
-      <section className="w-full max-w-3xl rounded-lg border border-[#35516E] bg-[#0A1B31] p-6 text-center">
-        <p>No player found.</p>
+  const playerName = player?.name ?? "Guest Runner";
+  const playerAvatar = player?.avatar ?? "🏃";
+  const playerColor = player?.avatarColor ?? "#39DCCA";
 
-        <button
-          type="button"
-          onClick={onManagePlayers}
-          className="mt-4 rounded-md bg-lime-400 px-6 py-3 font-bold text-[#071426]"
-        >
-          ADD PLAYER
-        </button>
-      </section>
-    );
-  }
+  const canEdit = isPreview && player !== undefined;
 
   function toggleSection(section: string) {
     setOpenSection((previous) =>
@@ -70,32 +64,40 @@ export default function PersonalProfile({
       <div className="flex flex-col items-center gap-3 py-5">
         <div
           className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-white/20 text-5xl"
-          style={{
-            backgroundColor:
-              player.avatarColor || "#39DCCA",
-          }}
+          style={{ backgroundColor: playerColor }}
         >
-          {player.avatar || "🏃"}
+          {playerAvatar}
         </div>
 
         <h2 className="max-w-full break-words text-center text-2xl font-black">
-          {player.name}
+          {playerName}
         </h2>
 
         <p className="font-bold text-lime-400">
-          RANK #{rank ?? "—"}
+          RANK {rank === null ? "—" : `#${rank}`}
         </p>
+
+        {!player && (
+          <p className="text-sm text-slate-400">
+            Player profile is not connected yet.
+          </p>
+        )}
       </div>
 
       {/* Personal statistics */}
       <div className="grid grid-cols-2 gap-3">
+
         <div className="rounded-md border border-[#35516E] bg-[#071426] p-4 text-center">
           <p className="text-xs font-bold text-slate-400">
-            TOTAL SCORE
+            CURRENT OWNED AREA
           </p>
 
           <p className="mt-2 text-2xl font-black text-lime-400">
-            {player.score.toLocaleString()}
+            {playerData?.currentAreaM2.toLocaleString() ?? "—"}
+          </p>
+
+          <p className="mt-1 text-xs text-slate-400">
+            m²
           </p>
         </div>
 
@@ -105,7 +107,7 @@ export default function PersonalProfile({
           </p>
 
           <p className="mt-2 text-2xl font-black text-lime-400">
-            {player.territories}
+            {isPreview ? player?.territories ?? "—" : "—"}
           </p>
         </div>
       </div>
@@ -114,22 +116,31 @@ export default function PersonalProfile({
       {!editing && (
         <button
           type="button"
+          disabled={!canEdit}
           onClick={() => {
+            if (!canEdit || !player) return;
+
             setName(player.name);
-            setAvatar(player.avatar || "🏃");
+            setAvatar(player.avatar ?? "🏃");
             setAvatarColor(
-              player.avatarColor || "#39DCCA"
+              player.avatarColor ?? "#39DCCA"
             );
             setEditing(true);
           }}
-          className="w-full rounded-md bg-lime-400 py-4 font-black text-[#071426] hover:bg-lime-300"
+          className="w-full rounded-md bg-lime-400 py-4 font-black text-[#071426] hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-40"
         >
           EDIT PROFILE
         </button>
       )}
 
+      {!isPreview && (
+        <p className="text-center text-xs text-slate-400">
+          Profile editing is available in UI preview only.
+        </p>
+      )}
+
       {/* Edit profile form */}
-      {editing && (
+      {editing && canEdit && player && (
         <div className="space-y-5 rounded-md border border-[#35516E] bg-[#071426] p-4">
 
           <div>
@@ -246,7 +257,6 @@ export default function PersonalProfile({
         </div>
       )}
 
-      
       {/* Settings menu */}
       <div className="space-y-2">
 
@@ -385,34 +395,36 @@ export default function PersonalProfile({
         )}
 
         {/* Manage Demo Players */}
-        <button
-          type="button"
-          onClick={onManagePlayers}
-          className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
-        >
-          <svg
-            width="23"
-            height="23"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-cyan-400"
-            aria-hidden="true"
+        {isPreview && (
+          <button
+            type="button"
+            onClick={onManagePlayers}
+            className="flex w-full items-center gap-3 rounded-md border border-[#35516E] bg-[#071426] p-4 text-left font-bold transition-colors hover:bg-[#19324D]"
           >
-            <circle cx="9" cy="7" r="3" />
-            <path d="M3 21v-3a6 6 0 0 1 12 0v3" />
-            <path d="M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5" />
-          </svg>
+            <svg
+              width="23"
+              height="23"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-cyan-400"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="7" r="3" />
+              <path d="M3 21v-3a6 6 0 0 1 12 0v3" />
+              <path d="M16 4a3 3 0 0 1 0 6M21 21v-3a6 6 0 0 0-4-5" />
+            </svg>
 
-          <span className="flex-1">
-            Manage Demo Players
-          </span>
+            <span className="flex-1">
+              Manage Demo Players
+            </span>
 
-          <span className="text-slate-400">›</span>
-        </button>
+            <span className="text-slate-400">›</span>
+          </button>
+        )}
 
       </div>
     </section>

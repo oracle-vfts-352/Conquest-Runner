@@ -22,8 +22,8 @@ vi.mock('./features/recording/useRouteRecorder', () => ({
 describe('App', () => {
   it('renders the ConquestRunner map and recording controls', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { name: 'ConquestRunner' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'ConquestRunner' })).toBeInTheDocument()
     expect(screen.getByLabelText('ConquestRunnerの地図')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '記録を開始' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'START RUN' })).toBeInTheDocument()
   })
 })

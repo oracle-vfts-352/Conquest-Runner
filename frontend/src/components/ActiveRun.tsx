@@ -1,28 +1,70 @@
-
+import MapView from "../features/map/MapView";
+import type { ActiveRunSession } from "../features/recording/useActiveRunSession";
 import { useEffect, useState } from "react";
 
 type ActiveRunProps = {
   onFinish: (seconds: number) => void;
   onCancel: () => void;
+  runSession?: ActiveRunSession;
 };
 
 export default function ActiveRun({
   onFinish,
   onCancel,
+  runSession,
 }: ActiveRunProps) {
-  const [seconds, setSeconds] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [previewSeconds, setPreviewSeconds] = useState(0);
+  const [previewPaused, setPreviewPaused] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
 
+  const isLive = runSession !== undefined;
+
+  const seconds =
+    runSession?.elapsedSeconds ?? previewSeconds;
+
+  const paused = runSession
+    ? runSession.recorderStatus === "paused"
+    : previewPaused;
+
+  const distanceMeters = runSession?.distanceMeters ?? 0;
+
   useEffect(() => {
-    if (paused) return;
+    if (isLive || previewPaused) return;
 
     const timer = window.setInterval(() => {
-      setSeconds((previous) => previous + 1);
+      setPreviewSeconds((previous) => previous + 1);
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [isLive, previewPaused]);
+
+  function handlePauseResume() {
+    if (runSession) {
+      if (paused) {
+        runSession.resumeRecording();
+      } else {
+        runSession.pauseRecording();
+      }
+    } else {
+      setPreviewPaused((previous) => !previous);
+    }
+  }
+
+  const canFinish =
+    !runSession ||
+    runSession.recorderStatus === "recording" ||
+    runSession.recorderStatus === "paused";
+
+  const paceSeconds =
+    distanceMeters > 0
+      ? Math.round(seconds / (distanceMeters / 1000))
+      : 0;
+
+  const pace = distanceMeters > 0
+    ? `${Math.floor(paceSeconds / 60)}:${String(
+        paceSeconds % 60
+      ).padStart(2, "0")}`
+    : "--:--";
 
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -46,7 +88,7 @@ export default function ActiveRun({
         </p>
 
         <p className="text-xs text-slate-400">
-          UI PREVIEW
+          {isLive ? "LIVE GPS SESSION" : "UI PREVIEW"}
         </p>
       </header>
 
@@ -86,32 +128,46 @@ export default function ActiveRun({
       </div>
 
       {/* MAP PLACEHOLDER */}
-      <div className="flex h-56 flex-col items-center justify-center rounded-md border border-dashed border-[#35516E] bg-[#0D2038] p-4 text-center">
+      {/* LIVE GPS MAP */}
+        <div className="h-[350px] w-full overflow-hidden rounded-md border border-[#35516E]">
+          {runSession ? (
+            <MapView
+              center={
+                runSession.activePosition
+                  ? [
+                      runSession.activePosition.longitude,
+                      runSession.activePosition.latitude,
+                    ]
+                  : [135.1955, 34.6901]
+              }
+              zoom={16}
+              routeLines={runSession.routeLines}
+              activePosition={runSession.activePosition}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center bg-[#0D2038] text-slate-400">
+              GPS MAP PREVIEW
+            </div>
+          )}
+        </div>
 
-        <svg
-          width="48"
-          height="48"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="text-slate-500"
-          aria-hidden="true"
-        >
-          <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z" />
-          <path d="M9 3v15M15 6v15" />
-        </svg>
+        {runSession && (
+          <p className="text-center text-xs font-bold text-cyan-400">
+            GPS: {runSession.recorderStatus.toUpperCase()}
+          </p>
+        )}
 
-        <p className="mt-4 text-sm font-bold tracking-wide text-slate-300">
-          GPS MAP PLACEHOLDER
-        </p>
+        {runSession?.gpsError && (
+          <p role="alert" className="text-sm text-rose-400">
+            {runSession.gpsError}
+          </p>
+        )}
 
-        <p className="mt-2 text-xs text-slate-400 sm:text-sm">
-          GPS integration pending
-        </p>
-      </div>
+        {runSession?.gpsWarning && (
+          <p role="status" className="text-sm text-yellow-400">
+            {runSession.gpsWarning}
+          </p>
+        )}
 
       {/* RUNNING STATISTICS */}
       <div className="grid grid-cols-2 gap-3">
@@ -124,7 +180,7 @@ export default function ActiveRun({
           </p>
 
           <p className="mt-2 text-2xl font-black text-cyan-400">
-            —
+            {isLive ? (distanceMeters / 1000).toFixed(2) : "—"}
             <span className="ml-2 text-sm">km</span>
           </p>
         </div>
@@ -137,7 +193,7 @@ export default function ActiveRun({
           </p>
 
           <p className="mt-2 text-2xl font-black text-white">
-            —
+            {pace}
             <span className="ml-2 text-sm">/km</span>
           </p>
         </div>
@@ -149,7 +205,8 @@ export default function ActiveRun({
         {/* PAUSE / RESUME */}
         <button
           type="button"
-          onClick={() => setPaused((previous) => !previous)}
+          onClick={handlePauseResume}
+          disabled={!canFinish}
           className="flex items-center justify-center gap-2 rounded-md border border-[#35516E] bg-[#19324D] px-2 py-4 text-sm font-black text-white transition-colors hover:bg-[#29445F] sm:text-base"
         >
           <svg
@@ -180,6 +237,7 @@ export default function ActiveRun({
         <button
           type="button"
           onClick={() => onFinish(seconds)}
+          disabled={!canFinish}
           className="flex items-center justify-center gap-2 rounded-md bg-lime-400 px-2 py-4 text-sm font-black text-[#071426] transition-colors hover:bg-lime-300 sm:text-base"
         >
           <svg

@@ -1,34 +1,40 @@
 
-import { useState } from "react";
-
-type CaptureStatus =
+export type CaptureStatus =
   | "PENDING"
   | "PROCESSING"
   | "SUCCEEDED"
   | "REJECTED"
   | "FAILED";
 
-type CaptureUIStatus =
+export type CaptureUIStatus =
   | CaptureStatus
+  | "NOT_SUBMITTED"
   | "SUBMITTING"
   | "NETWORK_ERROR";
 
 type RunResultProps = {
   seconds: number;
   onBack: () => void;
+  status?: CaptureUIStatus;
+  distanceMeters?: number;
+  capturedAreaM2?: number;
+  totalOwnedAreaM2?: number;
+  errorMessage?: string;
 };
 
 const statusMessages: Record<CaptureUIStatus, string> = {
+  NOT_SUBMITTED: "Territory capture has not been submitted yet.",
   SUBMITTING: "Submitting your running route...",
   PENDING: "Waiting for territory calculation...",
   PROCESSING: "Calculating captured territory...",
   SUCCEEDED: "Territory captured successfully!",
   REJECTED: "Territory capture was rejected.",
   FAILED: "Territory calculation failed.",
-  NETWORK_ERROR: "Unable to connect. Please try again.",
+  NETWORK_ERROR: "Unable to connect to the server.",
 };
 
 const statusColors: Record<CaptureUIStatus, string> = {
+  NOT_SUBMITTED: "text-slate-400",
   SUBMITTING: "text-cyan-400",
   PENDING: "text-yellow-400",
   PROCESSING: "text-cyan-400",
@@ -41,10 +47,12 @@ const statusColors: Record<CaptureUIStatus, string> = {
 export default function RunResult({
   seconds,
   onBack,
+  status = "NOT_SUBMITTED",
+  distanceMeters,
+  capturedAreaM2,
+  totalOwnedAreaM2,
+  errorMessage,
 }: RunResultProps) {
-  const [status, setStatus] =
-    useState<CaptureUIStatus>("PENDING");
-
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainingSeconds = seconds % 60;
@@ -57,6 +65,23 @@ export default function RunResult({
     .map((value) => String(value).padStart(2, "0"))
     .join(":");
 
+  const distanceKm =
+    distanceMeters !== undefined
+      ? distanceMeters / 1000
+      : undefined;
+
+  const paceSeconds =
+    distanceKm !== undefined && distanceKm > 0
+      ? Math.round(seconds / distanceKm)
+      : undefined;
+
+  const averagePace =
+    paceSeconds !== undefined
+      ? `${Math.floor(paceSeconds / 60)}:${String(
+          paceSeconds % 60
+        ).padStart(2, "0")}`
+      : "—";
+
   return (
     <section className="w-full min-w-0 max-w-3xl space-y-5 rounded-lg border border-[#35516E] bg-[#071426] p-4 text-white sm:p-6">
 
@@ -65,15 +90,10 @@ export default function RunResult({
         <p className="text-xs font-bold tracking-wider text-slate-400">
           SESSION REPORT
         </p>
-
-        <p className="text-xs text-slate-400">
-          UI PREVIEW
-        </p>
       </header>
 
       {/* COMPLETION MESSAGE */}
       <div className="flex flex-col items-center py-5 text-center">
-
         <svg
           width="56"
           height="56"
@@ -101,7 +121,6 @@ export default function RunResult({
 
       {/* TOTAL RUN TIME */}
       <div className="rounded-md border border-[#35516E] bg-[#0D2038] p-5 text-center">
-
         <p className="text-xs font-bold tracking-widest text-slate-400">
           TOTAL RUN TIME
         </p>
@@ -116,26 +135,26 @@ export default function RunResult({
 
         {/* DISTANCE */}
         <div className="rounded-md border border-[#35516E] border-l-4 border-l-cyan-400 bg-[#0D2038] p-4">
-
           <p className="text-xs font-bold tracking-wide text-slate-400">
             DISTANCE
           </p>
 
           <p className="mt-2 text-2xl font-black text-cyan-400">
-            —
+            {distanceKm !== undefined
+              ? distanceKm.toFixed(2)
+              : "—"}
             <span className="ml-2 text-sm">km</span>
           </p>
         </div>
 
         {/* AVERAGE PACE */}
         <div className="rounded-md border border-[#35516E] bg-[#0D2038] p-4">
-
           <p className="text-xs font-bold tracking-wide text-slate-400">
             AVG. PACE
           </p>
 
           <p className="mt-2 text-2xl font-black">
-            —
+            {averagePace}
             <span className="ml-2 text-sm">/km</span>
           </p>
         </div>
@@ -143,9 +162,7 @@ export default function RunResult({
 
       {/* TERRITORY CAPTURE RESULT */}
       <div className="space-y-4 rounded-md border border-[#35516E] bg-[#0D2038] p-5 text-left">
-
         <div className="flex items-center gap-3 border-b border-[#35516E] pb-4">
-
           <svg
             width="22"
             height="22"
@@ -169,7 +186,6 @@ export default function RunResult({
 
         {/* CAPTURE STATUS */}
         <div role="status" className="space-y-2">
-
           <div
             className={`flex items-center gap-2 font-black ${statusColors[status]}`}
           >
@@ -185,67 +201,40 @@ export default function RunResult({
             {statusMessages[status]}
           </p>
 
+          {errorMessage && (
+            <p className="text-sm text-rose-400">
+              {errorMessage}
+            </p>
+          )}
+
           {/* SUCCESS RESULT */}
           {status === "SUCCEEDED" && (
             <div className="mt-4 border-t border-[#35516E] pt-4">
-
               <p className="text-3xl font-black tabular-nums text-lime-400 sm:text-4xl">
-                +12,500 m²
+                {capturedAreaM2 !== undefined
+                  ? `+${capturedAreaM2.toLocaleString()}`
+                  : "—"} m²
               </p>
 
               <p className="mt-2 text-sm text-slate-300">
-                Total territory: 48,700 m²
-              </p>
-
-              <p className="mt-2 text-xs text-slate-400">
-                Mock territory data
+                Total territory:{" "}
+                {totalOwnedAreaM2 !== undefined
+                  ? totalOwnedAreaM2.toLocaleString()
+                  : "—"} m²
               </p>
             </div>
           )}
 
           {/* PROCESSING INDICATOR */}
-{(status === "SUBMITTING" ||
-  status === "PENDING" ||
-  status === "PROCESSING") && (
-  <div
-    aria-hidden="true"
-    className="mt-4 h-7 w-7 animate-spin rounded-full border-2 border-slate-600 border-t-cyan-400 motion-reduce:animate-none"
-  />
-)}
+          {(status === "SUBMITTING" ||
+            status === "PENDING" ||
+            status === "PROCESSING") && (
+            <div
+              aria-hidden="true"
+              className="mt-4 h-7 w-7 animate-spin rounded-full border-2 border-slate-600 border-t-cyan-400 motion-reduce:animate-none"
+            />
+          )}
         </div>
-      </div>
-
-      {/* DEMO STATUS SELECTOR */}
-      <div className="rounded-md border border-[#35516E] bg-[#0A1B31] p-4">
-
-        <label
-          htmlFor="capture-status"
-          className="text-xs font-bold tracking-wide text-slate-400"
-        >
-          DEMO CAPTURE STATUS
-        </label>
-
-        <select
-          id="capture-status"
-          value={status}
-          onChange={(event) =>
-          setStatus(event.target.value as CaptureUIStatus)
-          }
-          className="mt-3 w-full rounded-md border border-[#35516E] bg-[#071426] p-3 text-sm text-white focus:outline-2 focus:outline-cyan-400"
-          >
-          <option value="SUBMITTING">Submitting</option>
-          <option value="PENDING">Pending</option>
-          <option value="PROCESSING">Processing</option>
-          <option value="SUCCEEDED">Succeeded</option>
-          <option value="REJECTED">Rejected</option>
-          <option value="FAILED">Failed</option>
-          <option value="NETWORK_ERROR">Network Error</option>
-        </select>
-
-        <p className="mt-3 text-xs leading-relaxed text-slate-400">
-          UI preview only. Territory values are mock data.
-          GPS and backend integration are pending.
-        </p>
       </div>
 
       {/* BACK TO MAP */}
