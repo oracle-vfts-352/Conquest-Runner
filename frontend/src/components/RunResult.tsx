@@ -33,6 +33,18 @@ const statusMessages: Record<CaptureUIStatus, string> = {
   NETWORK_ERROR: "Unable to connect to the server.",
 };
 
+const statusHeadings: Record<CaptureUIStatus, string> = {
+  NOT_SUBMITTED: "RUN RECORDED",
+  SUBMITTING: "SUBMITTING ROUTE",
+  PENDING: "CAPTURE PENDING",
+  PROCESSING: "CAPTURE PROCESSING",
+  SUCCEEDED: "TERRITORY CAPTURED",
+  REJECTED: "CAPTURE REJECTED",
+  FAILED: "CAPTURE FAILED",
+  NETWORK_ERROR: "CONNECTION ERROR",
+};
+
+
 const statusColors: Record<CaptureUIStatus, string> = {
   NOT_SUBMITTED: "text-slate-400",
   SUBMITTING: "text-cyan-400",
@@ -93,31 +105,36 @@ export default function RunResult({
       </header>
 
       {/* COMPLETION MESSAGE */}
-      <div className="flex flex-col items-center py-5 text-center">
-        <svg
-          width="56"
-          height="56"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="text-lime-400"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <path d="m7 12 3 3 7-7" />
-        </svg>
+      {/* COMPLETION MESSAGE */}
+<div className="flex flex-col items-center py-5 text-center">
+  {status === "SUCCEEDED" && (
+    <svg
+      width="56"
+      height="56"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="text-lime-400"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="m7 12 3 3 7-7" />
+    </svg>
+  )}
 
-        <h1 className="mt-4 text-2xl font-black tracking-wide text-lime-400 sm:text-3xl">
-          RUN COMPLETED
-        </h1>
+  <h1
+    className={`mt-4 text-2xl font-black tracking-wide sm:text-3xl ${statusColors[status]}`}
+  >
+    {statusHeadings[status]}
+  </h1>
 
-        <p className="mt-2 text-sm text-slate-400">
-          Great work, Runner!
-        </p>
-      </div>
+  <p className="mt-2 text-sm text-slate-400">
+    {statusMessages[status]}
+  </p>
+</div>
 
       {/* TOTAL RUN TIME */}
       <div className="rounded-md border border-[#35516E] bg-[#0D2038] p-5 text-center">
