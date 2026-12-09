@@ -49,6 +49,8 @@ class CaptureState:
     status: str
     attempt_count: int = 0
     lease_expires_at: float | None = None  # epoch seconds
+    # The token of the latest claim. None: the capture was never claimed.
+    attempt_token: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,15 +96,32 @@ class WorldStore(Protocol):
     def finish_capture(
         self,
         capture_id: str,
-        token: str | None,
+        token: str,
         status: str,
         now: datetime,
         payload: dict,
     ) -> None:
         """Write a final status with its result (SUCCEEDED) or error (REJECTED, FAILED).
 
-        With a token the claim must still be ours. Without a token the capture
-        only has to be non-final. Raises OwnershipLostError if the condition fails.
+        The claim must still be ours: the capture is PROCESSING and `token` is its
+        current attempt token. There is no way to finish without a token. Raises
+        OwnershipLostError if the condition fails.
+        """
+
+    def fail_unclaimed(
+        self,
+        capture_id: str,
+        observed: CaptureState,
+        now: datetime,
+        payload: dict,
+    ) -> None:
+        """Write FAILED for a capture this worker does NOT own (attempt limit, or a
+        message that cannot be read).
+
+        Allowed only if all of this is still true: the capture is not final, no
+        worker holds a live lease (none was ever set, or it has run out), and the
+        attempt token is still the one in `observed` (nobody claimed it since it was
+        read). Otherwise raises OwnershipLostError and writes nothing.
         """
 
     def load_territories(self) -> dict[str, StoredTerritory]:

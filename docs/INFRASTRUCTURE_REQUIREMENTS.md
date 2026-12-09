@@ -35,12 +35,15 @@ The API Lambda needs **only** these actions (REQUIRED, from `dynamodb_repository
 
 | Service | Actions | Resource |
 |---|---|---|
-| DynamoDB | `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem` | The captures table ARN |
+| DynamoDB | `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:Scan` | The captures table ARN |
 | SQS | `sqs:SendMessage` | The capture queue ARN |
 
 Notes:
 
-- No `Scan`, `Query`, `DeleteItem` or `BatchWrite*` is used. Please do not grant them.
+- `Scan` is used (since the territory, leaderboard and capture-history reads: `territory_repository.py`,
+  `leaderboard_repository.py`, `dynamodb_repository.py`). It is acceptable for MVP data only; see
+  `docs/API_CONTRACT.md` section 5B.4. No `Query`, `DeleteItem` or `BatchWrite*` is used. Please do not grant them.
+  The template of `integration/backend-api` already grants `Scan` to `ApiFunction`.
 - The conditional writes (`attribute_not_exists`, `status = RECEIVED`) need no extra permission.
 - If the table or the queue is encrypted with a **customer-managed KMS key**, the Lambda role also
   needs `kms:GenerateDataKey` (SQS) and `kms:Decrypt`/`kms:GenerateDataKey` as the key policy requires.
@@ -71,8 +74,44 @@ Reads are strongly consistent (`ConsistentRead`), which is supported on a base t
 |---|---|---|---|
 | `POST` | `/api/v1/captures` | Cognito JWT | Needs the `Idempotency-Key` header |
 | `GET` | `/api/v1/captures/{captureId}` | Cognito JWT | |
+| `GET` | `/api/v1/captures` | Cognito JWT | **New (decided 2026-12-09).** The caller's capture history. Same path as the `POST`, different method |
+| `GET` | `/api/v1/leaderboard` | Cognito JWT | **New (decided 2026-12-09).** Anonymous ranking |
+| `GET` | `/api/v1/players/me` | Cognito JWT | In the template already (`GetPlayerMe`) |
+| `GET` | `/api/v1/territories` | Cognito JWT | In the template already (`GetTerritories`) |
 | `GET` | `/api/v1/health` | **None** | Alive check |
 | `GET` | `/api/v1/ready` | **None** | Readiness check (new) |
+
+**Events to add to `ApiFunction` for the two new routes** (the lead adds them to `infrastructure/template.yaml`;
+this repository does not change that file). They follow the style of the existing events and go under
+`ApiFunction` → `Properties` → `Events`, for example after `GetTerritories`. The paths match
+`docs/API_CONTRACT.md` sections 5B.1 and 5B.2. No IAM change (`Scan` is already granted to `ApiFunction`) and no
+new environment variable.
+
+```yaml
+        GetLeaderboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/leaderboard
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+            PayloadFormatVersion: "2.0"
+
+        ListCaptures:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/captures
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+            PayloadFormatVersion: "2.0"
+```
+
+`GET /api/v1/captures` and the existing `POST /api/v1/captures` (`SubmitCapture`) share a path and differ in the
+method, which HTTP API allows (`GetCapture` already shares `/api/v1/captures/{captureId}` the same way). The
+CORS settings in section 5 already allow `GET`.
 
 Points the lead must decide or check:
 

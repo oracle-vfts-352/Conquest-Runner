@@ -16,6 +16,7 @@ from errors import (
     INTERNAL_ERROR,
     ApiError,
 )
+from list_query import HistoryCursor, encode_cursor
 from models import GpsSample
 from ports import (
     FAILED,
@@ -66,6 +67,22 @@ def hash_samples(samples: list[GpsSample]) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def capture_body(record: CaptureRecord) -> dict:
+    """The public view of one capture. Used by the status and the history endpoints,
+    so an entry of the history has exactly the fields of GET /captures/{captureId}."""
+    body = {
+        "captureId": record.capture_id,
+        "status": record.status,
+        "createdAt": format_timestamp(record.created_at),
+        "updatedAt": format_timestamp(record.updated_at),
+    }
+    if record.status == SUCCEEDED and record.result is not None:
+        body["result"] = record.result
+    if record.status in (REJECTED, FAILED) and record.error is not None:
+        body["error"] = record.error
+    return body
 
 
 def _unavailable(message: str) -> ApiError:
@@ -127,17 +144,51 @@ class CaptureService:
         if record is None or record.status == RECEIVED:
             raise ApiError(404, CAPTURE_NOT_FOUND, "The capture was not found.")
 
-        body = {
-            "captureId": record.capture_id,
-            "status": record.status,
-            "createdAt": format_timestamp(record.created_at),
-            "updatedAt": format_timestamp(record.updated_at),
+        return capture_body(record)
+
+    def list_captures(
+        self, player_id: str, limit: int, cursor: HistoryCursor | None
+    ) -> dict:
+        """The player's capture history, newest first, one page at a time.
+
+        Listed: SUCCEEDED, REJECTED, FAILED, PENDING and PROCESSING. RECEIVED is
+        hidden, as in get_status. The order is (createdAt, captureId), both
+        descending, and the cursor holds both, so captures with the same createdAt
+        are never skipped or repeated between pages.
+        """
+        try:
+            records = self._repository.list_for_player(player_id)
+        except StorageUnavailableError as error:
+            raise _unavailable(
+                "The capture history could not be retrieved at this time."
+            ) from error
+
+        visible = [
+            record
+            for record in records
+            if record.player_id == player_id and record.status != RECEIVED
+        ]
+        # createdAt is compared as a time, not as text: "…:00Z" and "…:00.5Z" would
+        # sort wrongly as strings.
+        visible.sort(
+            key=lambda record: (record.created_at, record.capture_id), reverse=True
+        )
+        if cursor is not None:
+            visible = [
+                record
+                for record in visible
+                if (record.created_at, record.capture_id)
+                < (cursor.created_at, cursor.capture_id)
+            ]
+        page = visible[:limit]
+        next_cursor = None
+        if len(visible) > limit:
+            last = page[-1]
+            next_cursor = encode_cursor(last.created_at, last.capture_id)
+        return {
+            "captures": [capture_body(record) for record in page],
+            "nextCursor": next_cursor,
         }
-        if record.status == SUCCEEDED and record.result is not None:
-            body["result"] = record.result
-        if record.status in (REJECTED, FAILED) and record.error is not None:
-            body["error"] = record.error
-        return body
 
     def _find_or_create(
         self, player_id: str, capture_id: str, request_hash: str

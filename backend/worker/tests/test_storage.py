@@ -11,6 +11,7 @@ from shapely.geometry import Polygon, box
 import storage
 from geometry_codec import decode_geometry, encode_geometry
 from ports import (
+    CaptureState,
     OwnershipLostError,
     StorageUnavailableError,
     TerritoryConflictError,
@@ -302,14 +303,96 @@ def test_finish_succeeded_writes_result_not_error(world, fake):
     ] == {"N": "12.5"}
 
 
-def test_finish_without_token_only_needs_a_non_final_capture(world, fake):
+@pytest.mark.parametrize("token", [None, ""])
+def test_finish_without_a_token_is_refused_before_any_call(world, fake, token):
+    """No token, no write. A tokenless finish could end a capture whose lease another
+    worker still holds, so the store has no such operation any more."""
+    with pytest.raises(ValueError):
+        world.finish_capture(
+            CAPTURE, token, "FAILED", NOW, {"code": "X", "message": "m"}
+        )
+    assert fake.calls == []
+
+
+# --- fail_unclaimed: FAILED for a capture the worker does not own -------------------------------
+
+NOW_EPOCH = NOW.timestamp()
+FAIL_PAYLOAD = {"code": "CAPTURE_PROCESSING_FAILED", "message": "m"}
+
+
+def observed(token=None, **fields):
+    return CaptureState(CAPTURE, "alice", "PROCESSING", 3, None, token, **fields)
+
+
+def test_fail_unclaimed_needs_no_live_lease_and_the_token_that_was_read(world, fake):
     fake.answers["update_item"].append({})
-    world.finish_capture(CAPTURE, None, "FAILED", NOW, {"code": "X", "message": "m"})
+    world.fail_unclaimed(CAPTURE, observed("tok-3"), NOW, FAIL_PAYLOAD)
     _, arguments = fake.calls[0]
+    condition = arguments["ConditionExpression"]
+    # not final
+    assert "#s IN (:received, :pending, :processing)" in condition
+    # no live lease: never set, or already over
     assert (
-        arguments["ConditionExpression"] == "#s IN (:received, :pending, :processing)"
+        "attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt < :nowEpoch"
+        in condition
     )
+    # nobody claimed it since it was read
+    assert "attemptToken = :token" in condition
+    values = arguments["ExpressionAttributeValues"]
+    assert values[":token"] == {"S": "tok-3"}
+    assert values[":nowEpoch"] == storage._number(NOW_EPOCH)
+    assert values[":status"] == {"S": "FAILED"}
+    assert arguments["ExpressionAttributeNames"]["#p"] == "error"
+    assert "REMOVE leaseExpiresAt" in arguments["UpdateExpression"]
+    assert values[":payload"]["M"]["code"] == {"S": "CAPTURE_PROCESSING_FAILED"}
+
+
+def test_fail_unclaimed_for_a_capture_never_claimed_requires_no_token(world, fake):
+    """A message that cannot be read can arrive before any claim: the capture has no
+    attemptToken, and the write must still fail if one appears in the meantime."""
+    fake.answers["update_item"].append({})
+    world.fail_unclaimed(CAPTURE, observed(None), NOW, FAIL_PAYLOAD)
+    _, arguments = fake.calls[0]
+    assert "attribute_not_exists(attemptToken)" in arguments["ConditionExpression"]
     assert ":token" not in arguments["ExpressionAttributeValues"]
+
+
+def test_fail_unclaimed_is_refused_when_the_condition_fails(world, fake):
+    """A live lease, a newer claim or a final status: DynamoDB answers
+    ConditionalCheckFailedException and the store reports it as lost ownership."""
+    fake.answers["update_item"].append(client_error("ConditionalCheckFailedException"))
+    with pytest.raises(OwnershipLostError):
+        world.fail_unclaimed(CAPTURE, observed("tok-3"), NOW, FAIL_PAYLOAD)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [client_error("InternalServerError"), EndpointConnectionError(endpoint_url="x")],
+)
+def test_fail_unclaimed_other_failure_is_unavailable(world, fake, error):
+    fake.answers["update_item"].append(error)
+    with pytest.raises(StorageUnavailableError):
+        world.fail_unclaimed(CAPTURE, observed("tok-3"), NOW, FAIL_PAYLOAD)
+
+
+def test_get_capture_reads_the_attempt_token(world, fake):
+    fake.answers["get_item"].append(
+        {
+            "Item": capture_item(
+                "PROCESSING",
+                attemptCount={"N": "2"},
+                attemptToken={"S": "tok-2"},
+                leaseExpiresAt={"N": "1000"},
+            )
+        }
+    )
+    state = world.get_capture(CAPTURE)
+    assert state.attempt_token == "tok-2" and state.attempt_count == 2
+
+
+def test_get_capture_without_a_claim_has_no_token(world, fake):
+    fake.answers["get_item"].append({"Item": capture_item("PENDING")})
+    assert world.get_capture(CAPTURE).attempt_token is None
 
 
 def test_finish_condition_failure_means_ownership_lost(world, fake):
@@ -536,6 +619,8 @@ def test_no_expression_uses_a_reserved_word_as_a_bare_attribute_name(world, fake
         {},
         {},
         {},
+        {},
+        {},
     ]
     answers["scan"].append({"Items": []})
     answers["transact_write_items"].append({})
@@ -545,16 +630,16 @@ def test_no_expression_uses_a_reserved_word_as_a_bare_attribute_name(world, fake
         ("FAILED", {"code": "X", "message": "m"}),
         ("SUCCEEDED", {"capturedAreaM2": 1}),
     ):
-        world.finish_capture(
-            CAPTURE, "tok" if status != "FAILED" else None, status, NOW, payload
-        )
+        world.finish_capture(CAPTURE, "tok", status, NOW, payload)
+    world.fail_unclaimed(CAPTURE, observed("tok"), NOW, {"code": "X", "message": "m"})
+    world.fail_unclaimed(CAPTURE, observed(None), NOW, {"code": "X", "message": "m"})
     world.load_territories()
     commit(
         world,
         [write("alice", box(0, 0, 1, 1), None), write("bob", None, 3, area=0.0)],
     )
     expressions = list(all_expressions(fake.calls))
-    assert len(expressions) >= 8
+    assert len(expressions) >= 10
     for expression in expressions:
         assert not reserved_hits(expression), expression
 

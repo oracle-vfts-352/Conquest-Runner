@@ -26,8 +26,16 @@ import boto3
 from capture_service import CaptureService
 from dynamodb_repository import DynamoDbCaptureRepository
 from errors import INTERNAL_ERROR, ApiError
-from http_api import HEALTH_PATH, PLAYER_ME_PATH, TERRITORIES_PATH, handle_request
+from http_api import (
+    HEALTH_PATH,
+    LEADERBOARD_PATH,
+    PLAYER_ME_PATH,
+    TERRITORIES_PATH,
+    handle_request,
+)
 from inline_route_store import InlineRouteStore
+from leaderboard_api import LeaderboardService
+from leaderboard_repository import DynamoDbLeaderboardReader
 from sqs_queue import SqsCaptureQueue
 from territory_api import TerritoryService
 from territory_repository import DynamoDbTerritoryReader
@@ -79,6 +87,25 @@ def build_territory_service(
     return TerritoryService(
         DynamoDbTerritoryReader(client_factory("dynamodb"), environ[TABLE_NAME_ENV])
     )
+
+
+def build_leaderboard_service(
+    environ: Mapping[str, str], client_factory: Callable[[str], object]
+) -> LeaderboardService:
+    """Create the read-only leaderboard service. It only needs the table name."""
+    if not environ.get(TABLE_NAME_ENV, "").strip():
+        raise ConfigurationError([TABLE_NAME_ENV])
+    return LeaderboardService(
+        DynamoDbLeaderboardReader(client_factory("dynamodb"), environ[TABLE_NAME_ENV])
+    )
+
+
+def _get_leaderboard_service() -> LeaderboardService:
+    service = _cache.get("leaderboard")
+    if service is None:
+        service = build_leaderboard_service(os.environ, _client_factory)
+        _cache["leaderboard"] = service
+    return service  # type: ignore[return-value]
 
 
 def _get_territory_service() -> TerritoryService:
@@ -158,6 +185,11 @@ def lambda_handler(event: dict, context: object) -> dict:
             if method == "GET" and path in (TERRITORIES_PATH, PLAYER_ME_PATH)
             else None
         )
+        leaderboard = (
+            _get_leaderboard_service()
+            if method == "GET" and path == LEADERBOARD_PATH
+            else None
+        )
     except ConfigurationError as error:
         # Names only, never values.
         logger.error("Missing configuration: %s", ", ".join(error.missing))
@@ -170,4 +202,6 @@ def lambda_handler(event: dict, context: object) -> dict:
         )
         return _server_error_response()
 
-    return handle_request(event, service, territories=territories)
+    return handle_request(
+        event, service, territories=territories, leaderboard=leaderboard
+    )

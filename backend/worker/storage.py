@@ -117,6 +117,9 @@ def _capture_state(raw: dict) -> CaptureState:
         if status not in ALL_STATUSES:
             raise ValueError("unknown status")
         lease = item.get("leaseExpiresAt")
+        token = item.get("attemptToken")
+        if token is not None and not isinstance(token, str):
+            raise TypeError("attemptToken is not a string")
         return CaptureState(
             capture_id=_text(item, "captureId"),
             player_id=_text(item, "playerId"),
@@ -125,6 +128,7 @@ def _capture_state(raw: dict) -> CaptureState:
             lease_expires_at=_count(item, "leaseExpiresAt")
             if lease is not None
             else None,
+            attempt_token=token,
         )
     except (KeyError, TypeError, ValueError, ArithmeticError) as error:
         raise StorageUnavailableError("A stored capture could not be read.") from error
@@ -211,29 +215,65 @@ class DynamoDbWorldStore:
     def finish_capture(
         self,
         capture_id: str,
-        token: str | None,
+        token: str,
         status: str,
         now: datetime,
         payload: dict,
     ) -> None:
+        # A finish always needs the token of the claim. Without one, a worker could end
+        # a capture another worker still holds a lease on (WORKER_CONTRACT.md 4.2, E).
+        if not isinstance(token, str) or not token:
+            raise ValueError("finish_capture needs the attempt token of the claim.")
         attribute_name = "result" if status == "SUCCEEDED" else "error"
         values = {
             ":status": {"S": status},
             ":now": {"S": format_timestamp(now)},
             ":payload": _attribute(payload),
+            ":processing": {"S": PROCESSING},
+            ":token": {"S": token},
         }
-        if token is None:
-            condition = "#s IN (:received, :pending, :processing)"
-            values.update(
-                {
-                    ":received": {"S": RECEIVED},
-                    ":pending": {"S": PENDING},
-                    ":processing": {"S": PROCESSING},
-                }
-            )
+        self._finish_update(
+            capture_id,
+            attribute_name,
+            "#s = :processing AND attemptToken = :token",
+            values,
+        )
+
+    def fail_unclaimed(
+        self,
+        capture_id: str,
+        observed: CaptureState,
+        now: datetime,
+        payload: dict,
+    ) -> None:
+        """FAILED without a claim, only if nobody holds a live lease and nothing changed.
+
+        The token in the condition is the one that was read: a claim made since then
+        sets a new token, so the write fails instead of overriding that worker.
+        """
+        values = {
+            ":status": {"S": FAILED},
+            ":now": {"S": format_timestamp(now)},
+            ":payload": _attribute(payload),
+            ":received": {"S": RECEIVED},
+            ":pending": {"S": PENDING},
+            ":processing": {"S": PROCESSING},
+            ":nowEpoch": _number(now.timestamp()),
+        }
+        condition = (
+            "#s IN (:received, :pending, :processing)"
+            " AND (attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt < :nowEpoch)"
+        )
+        if observed.attempt_token is None:
+            condition += " AND attribute_not_exists(attemptToken)"
         else:
-            condition = "#s = :processing AND attemptToken = :token"
-            values.update({":processing": {"S": PROCESSING}, ":token": {"S": token}})
+            condition += " AND attemptToken = :token"
+            values[":token"] = {"S": observed.attempt_token}
+        self._finish_update(capture_id, "error", condition, values)
+
+    def _finish_update(
+        self, capture_id: str, attribute_name: str, condition: str, values: dict
+    ) -> None:
         try:
             self._client.update_item(
                 TableName=self._table,

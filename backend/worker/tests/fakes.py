@@ -45,6 +45,7 @@ class InMemoryWorld:
     territories: dict[str, StoredTerritory] = field(default_factory=dict)
     # Test hooks
     before_commit: Callable[[], None] | None = None
+    before_fail_unclaimed: Callable[[], None] | None = None
     fail_load: Exception | None = None
     fail_get: Exception | None = None
     writes_made: int = 0  # counts successful write operations
@@ -55,7 +56,12 @@ class InMemoryWorld:
     def _state(self, capture_id: str) -> CaptureState:
         c = self.captures[capture_id]
         return CaptureState(
-            capture_id, c.player_id, c.status, c.attempt_count, c.lease_expires_at
+            capture_id,
+            c.player_id,
+            c.status,
+            c.attempt_count,
+            c.lease_expires_at,
+            c.token,
         )
 
     def get_capture(self, capture_id: str) -> CaptureState | None:
@@ -82,23 +88,48 @@ class InMemoryWorld:
         self.writes_made += 1
         return ClaimResult(True, c.token, self._state(capture_id))
 
-    def _check_owner(self, c: StoredCapture, token: str | None) -> None:
-        if token is None:
-            if c.status in FINAL_STATUSES:
-                raise OwnershipLostError
-        elif not (c.status == ports.PROCESSING and c.token == token):
+    def _check_owner(self, c: StoredCapture, token: str) -> None:
+        if not (c.status == ports.PROCESSING and c.token == token):
             raise OwnershipLostError
 
     def finish_capture(
         self,
         capture_id: str,
-        token: str | None,
+        token: str,
         status: str,
         now: datetime,
         payload: dict,
     ) -> None:
         c = self.captures[capture_id]
         self._check_owner(c, token)
+        self._write_final(c, status, now, payload)
+
+    def fail_unclaimed(
+        self,
+        capture_id: str,
+        observed: CaptureState,
+        now: datetime,
+        payload: dict,
+    ) -> None:
+        """The same conditions as DynamoDbWorldStore.fail_unclaimed."""
+        if self.before_fail_unclaimed is not None:
+            hook, self.before_fail_unclaimed = self.before_fail_unclaimed, None
+            hook()
+        c = self.captures[capture_id]
+        lease_is_live = (
+            c.lease_expires_at is not None and c.lease_expires_at >= now.timestamp()
+        )
+        if (
+            c.status in FINAL_STATUSES
+            or lease_is_live
+            or c.token != observed.attempt_token
+        ):
+            raise OwnershipLostError
+        self._write_final(c, ports.FAILED, now, payload)
+
+    def _write_final(
+        self, c: StoredCapture, status: str, now: datetime, payload: dict
+    ) -> None:
         c.status = status
         c.updated_at = now
         c.lease_expires_at = None

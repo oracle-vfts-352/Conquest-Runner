@@ -121,6 +121,55 @@ class DynamoDbCaptureRepository:
         # The key does not contain the player, so ownership is checked here.
         return record if record.player_id == player_id else None
 
+    def list_for_player(self, player_id: str) -> list[CaptureRecord]:
+        """All captures of the player except RECEIVED ones (capture history).
+
+        LIMITATION (MVP): a Scan. It reads every item of the table, in pages of up to
+        1 MB, and the filter runs after the read, so the cost grows with the whole
+        table, not with the player's history. Fine for a demo-size table. The real
+        fix, after the MVP, is an index on playerId and createdAt. The read is
+        strongly consistent, so a capture that just finished is in the list.
+        """
+        records: list[CaptureRecord] = []
+        start_key = None
+        try:
+            while True:
+                arguments = {
+                    "TableName": self._table_name,
+                    "ConsistentRead": True,
+                    # "status", "result" and "error" are DynamoDB reserved words.
+                    "FilterExpression": (
+                        "begins_with(PK, :prefix) AND SK = :meta"
+                        " AND playerId = :player AND #status <> :received"
+                    ),
+                    "ProjectionExpression": (
+                        "captureId, playerId, requestHash, #status,"
+                        " createdAt, updatedAt, #result, #error"
+                    ),
+                    "ExpressionAttributeNames": {
+                        "#status": "status",
+                        "#result": "result",
+                        "#error": "error",
+                    },
+                    "ExpressionAttributeValues": {
+                        ":prefix": {"S": "CAPTURE#"},
+                        ":meta": {"S": "META"},
+                        ":player": {"S": player_id},
+                        ":received": {"S": RECEIVED},
+                    },
+                }
+                if start_key:
+                    arguments["ExclusiveStartKey"] = start_key
+                response = self._client.scan(**arguments)
+                records.extend(
+                    _record_from_item(raw) for raw in response.get("Items", [])
+                )
+                start_key = response.get("LastEvaluatedKey")
+                if not start_key:
+                    return records
+        except (BotoCoreError, ClientError) as error:
+            raise StorageUnavailableError("The database is unavailable.") from error
+
     def create(self, record: CaptureRecord) -> bool:
         item = {
             **_key(record.capture_id),

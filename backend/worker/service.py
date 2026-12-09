@@ -29,6 +29,7 @@ from ports import (
     FINAL_STATUSES,
     REJECTED,
     SUCCEEDED,
+    CaptureState,
     OwnershipLostError,
     StoredTerritory,
     TerritoryWrite,
@@ -66,6 +67,11 @@ def _round_area(value: float) -> float:
     return round(value, 2)
 
 
+def _round_metric(value: float) -> float:
+    """Distance (metres) and duration (seconds) of the run, to 2 decimals."""
+    return round(value, 2)
+
+
 def _error_payload(code: str, message: str) -> dict:
     return {"code": code, "message": message}
 
@@ -100,12 +106,13 @@ class WorkerService:
             return self._log(job, Outcome(True, "already_final"))
 
         if state.attempt_count >= self._config.max_attempts:
+            # Not a claim, so only the store may decide: it refuses while another worker
+            # holds a live lease (the message then stays and comes back later).
             return self._log(
                 job,
-                self._finish(
+                self._fail_unclaimed(
                     job,
-                    None,
-                    FAILED,
+                    state,
                     _error_payload(
                         PROCESSING_FAILED, "Capture processing could not be completed."
                     ),
@@ -137,10 +144,9 @@ class WorkerService:
         if state.status in FINAL_STATUSES:
             return Outcome(True, "already_final")
         job = CaptureJob(problem.capture_id, problem.player_id, [])
-        return self._finish(
+        return self._fail_unclaimed(
             job,
-            None,
-            FAILED,
+            state,
             _error_payload(PROCESSING_FAILED, "The capture message could not be read."),
             "unreadable_failed",
         )
@@ -188,6 +194,11 @@ class WorkerService:
                 label,
             )
 
+        # Taken from the validated route, so a run that gains no land still has them.
+        run_metrics = {
+            "distanceM": _round_metric(route.distance_m),
+            "durationS": _round_metric(route.elapsed_s),
+        }
         own_before = stored.get(job.player_id)
         if outcome.status == "NO_CHANGE":
             result = {
@@ -195,6 +206,7 @@ class WorkerService:
                 "totalOwnedAreaM2": _round_area(
                     own_before.area_m2 if own_before else 0.0
                 ),
+                **run_metrics,
             }
             return self._finish(job, token, SUCCEEDED, result, "no_change")
 
@@ -254,6 +266,7 @@ class WorkerService:
         result = {
             "capturedAreaM2": _round_area(outcome.gained_area_m2),
             "totalOwnedAreaM2": _round_area(captor_total),
+            **run_metrics,
         }
         try:
             self._store.commit_capture(
@@ -275,7 +288,7 @@ class WorkerService:
     def _finish(
         self,
         job: CaptureJob,
-        token: str | None,
+        token: str,
         status: str,
         payload: dict,
         reason: str,
@@ -286,6 +299,18 @@ class WorkerService:
             )
         except OwnershipLostError:
             return Outcome(False, "ownership_lost")
+        return Outcome(True, reason)
+
+    def _fail_unclaimed(
+        self, job: CaptureJob, observed: CaptureState, payload: dict, reason: str
+    ) -> Outcome:
+        """FAILED for a capture we do not own. Refused while someone holds a live lease."""
+        try:
+            self._store.fail_unclaimed(job.capture_id, observed, self._clock(), payload)
+        except OwnershipLostError:
+            # A live lease, a new claim, or a final status since we read the record.
+            # The message stays; its next delivery sees the new state.
+            return Outcome(False, "lease_held")
         return Outcome(True, reason)
 
     def _log(self, job: CaptureJob, outcome: Outcome) -> Outcome:

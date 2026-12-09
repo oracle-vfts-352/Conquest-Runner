@@ -16,6 +16,8 @@ import traceback
 from capture_service import CaptureService
 from config import MAX_BODY_BYTES
 from errors import INTERNAL_ERROR, INVALID_REQUEST, UNAUTHORIZED, ApiError
+from leaderboard_api import LeaderboardService
+from list_query import decode_cursor, parse_limit, parse_offset
 from request_validation import parse_capture_body
 from territory_api import TerritoryService, parse_bbox
 
@@ -28,6 +30,7 @@ CAPTURES_PATH = "/api/v1/captures"
 HEALTH_PATH = "/api/v1/health"
 TERRITORIES_PATH = "/api/v1/territories"
 PLAYER_ME_PATH = "/api/v1/players/me"
+LEADERBOARD_PATH = "/api/v1/leaderboard"
 CAPTURE_ID_PATTERN = re.compile(r"/api/v1/captures/([A-Za-z0-9_-]{1,100})")
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,128}")
 
@@ -125,11 +128,17 @@ def _submit_capture(
     }
 
 
+def _query(event: dict) -> dict:
+    query = event.get("queryStringParameters")
+    return query if isinstance(query, dict) else {}
+
+
 def _route(
     event: dict,
     service: CaptureService,
     max_body_bytes: int,
     territories: TerritoryService | None = None,
+    leaderboard: LeaderboardService | None = None,
 ) -> tuple[int, dict]:
     method = _dig(event, "requestContext", "http", "method")
     path = event.get("rawPath")
@@ -143,6 +152,22 @@ def _route(
 
     if method == "POST" and path == CAPTURES_PATH:
         return _submit_capture(event, service, max_body_bytes)
+
+    if method == "GET" and path == CAPTURES_PATH:
+        player_id = _player_id(event)
+        query = _query(event)
+        limit = parse_limit(query.get("limit"))
+        cursor = decode_cursor(query.get("cursor"))
+        return 200, service.list_captures(player_id, limit, cursor)
+
+    if method == "GET" and path == LEADERBOARD_PATH:
+        if leaderboard is None:
+            raise ApiError(404, NOT_FOUND, "The requested resource was not found.")
+        player_id = _player_id(event)
+        query = _query(event)
+        limit = parse_limit(query.get("limit"))
+        offset = parse_offset(query.get("offset"))
+        return 200, leaderboard.get_leaderboard(player_id, limit, offset)
 
     if method == "GET" and path in (TERRITORIES_PATH, PLAYER_ME_PATH):
         if territories is None:
@@ -166,12 +191,15 @@ def handle_request(
     service: CaptureService,
     max_body_bytes: int = MAX_BODY_BYTES,
     territories: TerritoryService | None = None,
+    leaderboard: LeaderboardService | None = None,
 ) -> dict:
     """Handle one API Gateway event and return an API Gateway response."""
     request_id = _dig(event, "requestContext", "requestId")
 
     try:
-        status_code, body = _route(event, service, max_body_bytes, territories)
+        status_code, body = _route(
+            event, service, max_body_bytes, territories, leaderboard
+        )
     except ApiError as error:
         status_code, body = error.status_code, error.to_body()
     except Exception as error:  # noqa: BLE001 - the last safety net: never leak details

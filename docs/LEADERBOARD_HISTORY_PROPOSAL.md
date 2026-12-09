@@ -1,8 +1,26 @@
 # Proposal: leaderboard and capture history (minimal, Scan-based)
 
-Status: **proposal for the technical lead. Nothing is implemented, no shared file is changed.**
+Status: **DECIDED by the technical lead on 2026-12-09 and implemented on `feature/backend-api`.** The normative
+text is now `docs/API_CONTRACT.md` section 5B (and 5.5 for the result fields). This page is kept as the
+reasoning and the record of the options. Where it differs from the contract, **the contract wins**:
+history paging uses an opaque `cursor` / `nextCursor` (not `before` / `nextBefore`), and the result carries
+`distanceM` and `durationS`. `infrastructure/template.yaml` is not changed by this repository: the lead adds the
+two events (section 5; the same text is in `docs/INFRASTRUCTURE_REQUIREMENTS.md` section 4).
 Author: Sein Min Htet (API layer, worker)
-Date: 2026-12-07
+Date: 2026-12-07 (decisions added 2026-12-09)
+
+**Decisions of 2026-12-09 (answers to section 6):**
+
+1. Names: **option A, anonymous.** Rank, colour, short opaque public id and "You" for the caller. No Cognito `sub`,
+   email, `ownerId` or `playerId`, and no `displayName` or profile in the MVP. The response sends `isMine`; the
+   app writes "You". The `id` is the full random public id (the same as `Feature.id` on the map); the app may show a
+   short form of it.
+2. `distanceM` and `durationS` are added to successful results, also when no land is gained. Rejected captures omit them.
+3. Paths, response shapes, ranking rule and limits approved, with one change: history paging uses an **opaque cursor
+   that encodes both `createdAt` and `captureId`**. The history lists `SUCCEEDED`, `REJECTED`, `FAILED`, `PENDING`
+   and `PROCESSING` and hides `RECEIVED`.
+4. The lead adds the two template events. Scan-based reads are accepted for the MVP; the limitation is documented
+   in `docs/API_CONTRACT.md` section 5B.4.
 
 The lead asked (2026-12-07) to keep both in the MVP, to keep them minimal, to rank by **current net
 owned area**, to return the caller's **recent capture results**, and to check the existing records
@@ -77,8 +95,9 @@ What the frontend screens use (`integration/ui-map-gps`, still on mock data, no 
 
 ## 4. Capture history
 
-`GET /api/v1/captures?limit=20&before=2026-12-06T10:00:00Z` (a new list route; `POST /captures` and
-`GET /captures/{captureId}` do not change)
+`GET /api/v1/captures?limit=20&cursor=<nextCursor>` (a new list route; `POST /captures` and
+`GET /captures/{captureId}` do not change). *The first proposal used `before=<createdAt>`; the decision replaced it
+with an opaque cursor.*
 
 ```json
 {
@@ -88,10 +107,10 @@ What the frontend screens use (`integration/ui-map-gps`, still on mock data, no 
       "status": "SUCCEEDED",
       "createdAt": "2026-12-06T10:00:00Z",
       "updatedAt": "2026-12-06T10:00:07Z",
-      "result": { "capturedAreaM2": 1200.5, "totalOwnedAreaM2": 3400.0 }
+      "result": { "capturedAreaM2": 1200.5, "totalOwnedAreaM2": 3400.0, "distanceM": 812.4, "durationS": 640.0 }
     }
   ],
-  "nextBefore": "2026-12-05T08:00:00Z"
+  "nextCursor": "<opaque>"
 }
 ```
 
@@ -99,24 +118,23 @@ What the frontend screens use (`integration/ui-map-gps`, still on mock data, no 
   `error` only for `REJECTED` and `FAILED`).
 - Only the caller's captures (from the token). `RECEIVED` captures stay hidden, as in the status
   endpoint. `PENDING` and `PROCESSING` are listed so a run in progress is visible.
-- Newest first by `createdAt`. `limit`: 1-50, default 20. `before`: a `createdAt` value; only
-  older captures are returned. `nextBefore` is `null` on the last page. Anything malformed is
-  `400 INVALID_REQUEST`.
+- Newest first by `createdAt`, then `captureId`. `limit`: 1-50, default 20. `cursor`: the `nextCursor` of the
+  previous page (opaque; it encodes `createdAt` and `captureId`). `nextCursor` is `null` on the last page.
+  Anything malformed is `400 INVALID_REQUEST`.
 - How: one `Scan` over the capture items (`begins_with(PK, :c) AND SK = :meta AND playerId = :me AND
   #status <> :received`) with a projection of the fields above, sorted in the Lambda.
 
 **Limits and gaps**
 
-- **No distance, duration or title.** Neither the capture item nor the queue message keeps them
-  after processing. The worker computes both while validating the route, so it could add
-  `distanceM` and `durationS` to `result` (an additive change to the result, the contract and the
-  attribute test). Only successful captures would have them. A title such as "Morning Run" does not
-  exist; the client can build one from `createdAt`.
+- **No distance, duration or title** *(in the first proposal)*. The worker computes both while validating the
+  route, so it now adds `distanceM` and `durationS` to `result` (decided 2026-12-09), for every success, also when
+  no land is gained. Captures that succeeded before this change do not have them. A title such as "Morning Run"
+  does not exist; the client can build one from `createdAt`.
 - **The Scan reads every capture of every player.** There is no index on `playerId`, and nothing
   deletes capture items today (contract section 10.2, item 2). Fine for the demo. The real fix is an
   index on `playerId` and `createdAt` (a template change), after the MVP.
-- Two captures of one player with the same `createdAt` to the millisecond could be skipped at a page
-  boundary. Captures take minutes, so I accept this for the MVP.
+- *(First proposal: two captures with the same `createdAt` could be skipped at a page boundary.)* **Solved by the
+  decision:** the cursor holds the `captureId` too, so such captures are neither skipped nor repeated.
 
 ## 5. What changes where
 

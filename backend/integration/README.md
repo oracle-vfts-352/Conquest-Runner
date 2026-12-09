@@ -58,6 +58,8 @@ only builds the frontend); that file is not changed.
 | Duplicate messages do not process a capture twice | `test_duplicates.py`, and the retry tests in `test_api_to_queue.py` |
 | Invalid captures are rejected correctly | `test_rejections.py`, and the 400/401 tests in `test_api_to_queue.py` |
 | Failed processing is retried, then FAILED or the DLQ | `test_retry_and_dlq.py` |
+| The attempt limit cannot override a worker that holds a live lease (the real DynamoDB condition) | `test_attempt_limit_lease.py` |
+| The leaderboard and the capture history, end to end (ranking, privacy, cursor paging, `distanceM`/`durationS`) | `test_leaderboard_and_history.py` |
 | Names agree with `docs/API_CONTRACT.md` | `test_contract_docs.py` |
 | The Lambda entry points | `test_entry_points.py` |
 | The test set-up itself | `test_sides.py` |
@@ -94,7 +96,9 @@ Two different endings are pinned by `test_retry_and_dlq.py`:
 1. The worker claimed the capture and then failed (for example, the territories
    could not be read). Each claim counts as an attempt (`max_attempts` is 3). On the
    fourth delivery the worker marks the capture `FAILED` and deletes the message.
-   The DLQ stays empty.
+   The DLQ stays empty. This write is **conditional**: it is refused while another
+   worker holds a live lease (the message is kept), and it only succeeds if the
+   attempt token is still the one that was read (`test_attempt_limit_lease.py`).
 2. The worker could not read or claim the capture at all (DynamoDB down), or the
    message cannot be understood. No attempt is counted. After five deliveries SQS
    moves the message to the DLQ and the capture stays `PENDING` for the player.

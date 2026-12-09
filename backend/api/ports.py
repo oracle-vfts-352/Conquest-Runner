@@ -69,6 +69,12 @@ class CaptureRepository(Protocol):
     def get(self, player_id: str, capture_id: str) -> CaptureRecord | None:
         """Return the player's capture, or None. Raise StorageUnavailableError on failure."""
 
+    def list_for_player(self, player_id: str) -> list[CaptureRecord]:
+        """Return all of the player's captures except RECEIVED ones, in any order.
+
+        Raise StorageUnavailableError on failure. The caller sorts and pages them.
+        """
+
     def create(self, record: CaptureRecord) -> bool:
         """Store a new record. Return False if it already exists (nothing is changed)."""
 

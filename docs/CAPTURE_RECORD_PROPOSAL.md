@@ -38,7 +38,7 @@
 | `status` | String | API, then worker | See section 5 |
 | `createdAt` | String | API | ISO 8601 UTC, for example `2026-10-23T01:00:00Z` |
 | `updatedAt` | String | API, then worker | ISO 8601 UTC |
-| `result` | Map | Worker | When `SUCCEEDED`; the contract shows `capturedAreaM2` and `totalOwnedAreaM2` |
+| `result` | Map | Worker | When `SUCCEEDED`; the contract shows `capturedAreaM2`, `totalOwnedAreaM2` and (since 2026-12-09) `distanceM` and `durationS` |
 | `error` | Map | Worker | When `REJECTED` or `FAILED`: `code`, `message` |
 
 The exact fields inside `result` and `error` are **not agreed** with the worker owner.

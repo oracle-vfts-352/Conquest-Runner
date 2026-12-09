@@ -14,6 +14,7 @@ from collections.abc import Callable
 CAPTURES_PATH = "/api/v1/captures"
 TERRITORIES_PATH = "/api/v1/territories"
 PLAYER_ME_PATH = "/api/v1/players/me"
+LEADERBOARD_PATH = "/api/v1/leaderboard"
 
 
 class ApiClient:
@@ -81,3 +82,31 @@ class ApiClient:
 
     def me(self, *, sub: str | None | bool = True) -> tuple[int, dict | None]:
         return self.request("GET", PLAYER_ME_PATH, sub=sub)
+
+    def leaderboard(
+        self,
+        *,
+        sub: str | None | bool = True,
+        limit: int | str | None = None,
+        offset: int | str | None = None,
+    ) -> tuple[int, dict | None]:
+        query = {}
+        if limit is not None:
+            query["limit"] = str(limit)
+        if offset is not None:
+            query["offset"] = str(offset)
+        return self.request("GET", LEADERBOARD_PATH, sub=sub, query=query or None)
+
+    def history(
+        self,
+        *,
+        sub: str | None | bool = True,
+        limit: int | str | None = None,
+        cursor: str | None = None,
+    ) -> tuple[int, dict | None]:
+        query = {}
+        if limit is not None:
+            query["limit"] = str(limit)
+        if cursor is not None:
+            query["cursor"] = cursor
+        return self.request("GET", CAPTURES_PATH, sub=sub, query=query or None)

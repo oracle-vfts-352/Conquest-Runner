@@ -25,11 +25,22 @@ class FakeCaptureRepository:
         self.fail_get = False
         self.fail_create = False
         self.fail_mark_pending = False
+        self.fail_list = False
 
     def get(self, player_id: str, capture_id: str) -> CaptureRecord | None:
         if self.fail_get:
             raise StorageUnavailableError("fake get failure")
         return self.records.get((player_id, capture_id))
+
+    def list_for_player(self, player_id: str) -> list[CaptureRecord]:
+        """Like the real repository: the player's records, RECEIVED ones left out."""
+        if self.fail_list:
+            raise StorageUnavailableError("fake list failure")
+        return [
+            record
+            for (owner, _), record in self.records.items()
+            if owner == player_id and record.status != RECEIVED
+        ]
 
     def create(self, record: CaptureRecord) -> bool:
         if self.fail_create:

@@ -64,6 +64,7 @@ def test_the_worker_processes_the_message(api, aws, poller, now):
     assert shown["status"] == "SUCCEEDED"
     assert shown["result"]["capturedAreaM2"] == pytest.approx(SQUARE_M2, rel=0.01)
     assert shown["result"]["totalOwnedAreaM2"] == pytest.approx(SQUARE_M2, rel=0.01)
+    assert shown["result"]["distanceM"] > 0 and shown["result"]["durationS"] > 0
     assert "error" not in shown
 
 
@@ -76,7 +77,12 @@ def test_the_capture_record_after_processing(api, aws, poller, now):
     assert record["status"] == "SUCCEEDED"
     assert record["attemptCount"] == 1
     assert record["playerId"] == PLAYER_A
-    assert set(record["result"]) == {"capturedAreaM2", "totalOwnedAreaM2"}
+    assert set(record["result"]) == {
+        "capturedAreaM2",
+        "totalOwnedAreaM2",
+        "distanceM",
+        "durationS",
+    }
 
 
 def test_the_worker_builds_itself_from_the_environment(
@@ -203,6 +209,9 @@ def test_a_capture_inside_the_players_own_land_gains_nothing(api, aws, poller, n
     assert shown["status"] == "SUCCEEDED"  # decision 2026-12-03: not a rejection
     assert shown["result"]["capturedAreaM2"] == 0
     assert shown["result"]["totalOwnedAreaM2"] == pytest.approx(SQUARE_M2, rel=0.01)
+    # a run that gains no land still has its distance and duration (a 300 m square)
+    assert shown["result"]["distanceM"] == pytest.approx(1200, rel=0.02)
+    assert shown["result"]["durationS"] > 0
     assert aws.territory(PLAYER_A) == before  # nothing was written
 
 

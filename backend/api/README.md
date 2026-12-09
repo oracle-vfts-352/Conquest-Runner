@@ -23,6 +23,8 @@ Related documents:
 |---|---|---|
 | `POST` | `/api/v1/captures` | Validate a route and queue it for processing |
 | `GET` | `/api/v1/captures/{captureId}` | Return the status of the caller's own capture |
+| `GET` | `/api/v1/captures` | The caller's capture history, newest first. `?limit=` (1-50, default 20) and an opaque `?cursor=` (from `nextCursor`; it encodes `createdAt` and `captureId`). Lists `SUCCEEDED`, `REJECTED`, `FAILED`, `PENDING`, `PROCESSING`; hides `RECEIVED`. Reads the table with a Scan (MVP size only), not deployed, no API Gateway route yet (`docs/API_CONTRACT.md` section 5B.1) |
+| `GET` | `/api/v1/leaderboard` | Anonymous ranking by current net owned area: `rank`, opaque `id`, `isMine`, `colorIndex`, `areaM2`; never a user ID, email or name. `?limit=` (1-50, default 20), `?offset=`. Reads the table with a Scan (MVP size only), not deployed, no API Gateway route yet (section 5B.2) |
 | `GET` | `/api/v1/health` | Alive check. Returns `{"status": "healthy"}` without building the service, so it works even if the configuration is missing |
 | `GET` | `/api/v1/players/me` | The caller's net owned area (`currentAreaM2`, `territoryUpdatedAt`). Not finished: not deployed, no API Gateway route yet |
 | `GET` | `/api/v1/territories` | GeoJSON of all owners, optional `?bbox=`. `isMine` + `colorIndex` only, never a user ID. Not finished: no geometry simplification, reads the table with a Scan (MVP size only), not deployed, no API Gateway route yet |
@@ -59,7 +61,9 @@ Client ──POST──> API Gateway (JWT authorizer) ──> http_api.handle_re
 |---|---|
 | `http_api.py` | HTTP only: reads the API Gateway event, checks identity and headers, builds JSON responses |
 | `request_validation.py` | Structure and range checks for the route (no game rules) |
-| `capture_service.py` | The submit and status rules, idempotency, retry-safe order of steps |
+| `capture_service.py` | The submit, status and history rules, idempotency, retry-safe order of steps |
+| `list_query.py` | `limit`, `offset` and the opaque history cursor (`createdAt` + `captureId`) |
+| `leaderboard_api.py`, `leaderboard_repository.py` | The leaderboard: ranking rules and privacy, and the Scan that reads the territory items |
 | `ports.py` | Interfaces the service depends on (repository, route store, queue) and shared types |
 | `inline_route_store.py` | Packs the route as gzip + base64 for the queue message |
 | `sqs_queue.py` | Builds the message, checks its size, sends it to SQS |
@@ -114,7 +118,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Expected result: all tests pass (currently 283).
+Expected result: all tests pass (currently 427).
 
 Lint and format checks (run from `backend/api`, not from the repository root):
 

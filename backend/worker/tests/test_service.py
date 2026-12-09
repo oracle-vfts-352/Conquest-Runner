@@ -88,6 +88,39 @@ def test_first_capture_creates_territory_and_succeeds():
     assert capture.lease_expires_at is None
 
 
+def test_successful_result_has_the_distance_and_duration_of_the_run():
+    world = InMemoryWorld()
+    svc, _ = make_service(world)
+    _, cid = submit(world, svc, 1, ALICE, rectangle(0, 0, 100, 100))
+    result = world.captures[cid].result
+    assert set(result) == {
+        "capturedAreaM2",
+        "totalOwnedAreaM2",
+        "distanceM",
+        "durationS",
+    }
+    # four sides of 100 m, a sample every 20 m, one sample every 5 s: 20 steps
+    assert result["distanceM"] == pytest.approx(400, rel=0.01)
+    assert result["durationS"] == 100
+    assert result["distanceM"] == round(result["distanceM"], 2)
+
+
+def test_metrics_come_from_the_validated_route_not_from_the_area():
+    """The same square walked slowly and with a detour: distance and duration follow
+    the run, the area follows the shape."""
+    world = InMemoryWorld()
+    svc, _ = make_service(world)
+    cid = capture_id(1)
+    world.add_capture(cid, ALICE, status=PENDING)
+    waypoints = [(0, 0), (100, 0), (100, 100), (0, 100), (0, 0)]
+    samples = make_samples(waypoints, step_m=10.0, speed_mps=2.0)
+    svc.handle(message_body(cid, ALICE, samples))
+    result = world.captures[cid].result
+    assert result["capturedAreaM2"] == pytest.approx(10_000, rel=0.01)
+    assert result["distanceM"] == pytest.approx(400, rel=0.01)
+    assert result["durationS"] == 200  # 40 steps of 5 s
+
+
 def test_overlap_moves_land_and_keeps_scores_consistent():
     world = InMemoryWorld()
     svc, _ = make_service(world)
@@ -126,6 +159,33 @@ def test_capture_inside_own_land_changes_no_territory():
     assert world.captures[cid].status == SUCCEEDED
     assert world.captures[cid].result["capturedAreaM2"] == 0
     assert world.territories[ALICE] == before
+
+
+def test_no_change_result_still_has_the_distance_and_duration_of_the_run():
+    world = InMemoryWorld()
+    svc, _ = make_service(world)
+    submit(world, svc, 1, ALICE, rectangle(0, 0, 100, 100))
+    outcome, cid = submit(world, svc, 2, ALICE, rectangle(20, 20, 60, 60))
+    assert outcome.reason == "no_change"
+    result = world.captures[cid].result
+    assert set(result) == {
+        "capturedAreaM2",
+        "totalOwnedAreaM2",
+        "distanceM",
+        "durationS",
+    }
+    assert result["capturedAreaM2"] == 0
+    assert result["totalOwnedAreaM2"] == pytest.approx(10_000, rel=0.01)
+    # four sides of 60 m, a sample every 20 m, one sample every 5 s: 12 steps
+    assert result["distanceM"] == pytest.approx(240, rel=0.01)
+    assert result["durationS"] == 60
+
+
+def test_a_rejected_capture_has_no_result_and_so_no_metrics():
+    world = InMemoryWorld()
+    svc, _ = make_service(world)
+    _, cid = submit(world, svc, 1, ALICE, rectangle(0, 0, 37, 37))
+    assert world.captures[cid].result is None
 
 
 # --- duplicates, leases, stale workers ------------------------------------------------
@@ -199,6 +259,22 @@ def test_stale_worker_cannot_overwrite_after_another_worker_took_over():
     assert world.captures[cid].status == PROCESSING
 
 
+def attempt_limit_capture(world, clock, *, lease, token="tok-3", status=PROCESSING):
+    """A capture at the attempt limit. `lease` is seconds from now (None: no lease)."""
+    cid = capture_id(1)
+    world.add_capture(
+        cid,
+        ALICE,
+        status=status,
+        attempt_count=3,
+        lease_expires_at=None
+        if lease is None
+        else (clock.now + timedelta(seconds=lease)).timestamp(),
+        token=token,
+    )
+    return cid
+
+
 def test_attempt_limit_marks_the_capture_failed():
     world = InMemoryWorld()
     svc, _ = make_service(world, max_attempts=3)
@@ -213,6 +289,107 @@ def test_attempt_limit_marks_the_capture_failed():
     assert world.captures[cid].status == ports.FAILED
     assert world.captures[cid].error["code"] == "CAPTURE_PROCESSING_FAILED"
     assert world.territories == {}
+
+
+def test_attempt_limit_with_an_expired_lease_marks_the_capture_failed():
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=-1)
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert outcome.delete and outcome.reason == "attempt_limit"
+    capture = world.captures[cid]
+    assert capture.status == ports.FAILED and capture.lease_expires_at is None
+    assert capture.error["code"] == "CAPTURE_PROCESSING_FAILED"
+    assert capture.token == "tok-3"  # the claim of the last attempt is left as it was
+    assert world.territories == {}
+
+
+def test_attempt_limit_never_overrides_an_active_lease():
+    """Another worker holds a valid lease on the last attempt. The attempt limit must
+    not end the capture under it: the message is kept and nothing is written."""
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=30)
+    before = replace(world.captures[cid])
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert not outcome.delete and outcome.reason == "lease_held"
+    assert world.captures[cid] == before  # status, lease, token, error: all untouched
+    assert world.captures[cid].status == PROCESSING
+    assert world.writes_made == 0 and world.territories == {}
+
+
+def test_attempt_limit_is_refused_when_the_lease_runs_out_exactly_now():
+    """A lease is over only after its expiry, like in claim_capture."""
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=0)
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert not outcome.delete and outcome.reason == "lease_held"
+    clock.now += timedelta(seconds=1)
+    assert svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    ).delete
+    assert world.captures[cid].status == ports.FAILED
+
+
+def test_attempt_limit_loses_to_a_worker_that_claims_after_we_looked():
+    """The record was read with an expired lease, but a worker claimed it before our
+    write. The condition uses the token we read, so the write must fail."""
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=-1)
+
+    def another_worker_claims():
+        capture = world.captures[cid]
+        capture.token = "tok-4"
+        capture.lease_expires_at = (clock.now + timedelta(seconds=120)).timestamp()
+
+    world.before_fail_unclaimed = another_worker_claims
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert not outcome.delete and outcome.reason == "lease_held"
+    assert world.captures[cid].status == PROCESSING
+    assert world.captures[cid].token == "tok-4" and world.captures[cid].error is None
+
+
+def test_attempt_limit_never_changes_a_capture_that_finished_meanwhile():
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=-1)
+
+    def the_other_worker_finishes():
+        capture = world.captures[cid]
+        capture.status = SUCCEEDED
+        capture.result = {"capturedAreaM2": 1.0, "totalOwnedAreaM2": 1.0}
+        capture.lease_expires_at = None
+
+    world.before_fail_unclaimed = the_other_worker_finishes
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert not outcome.delete
+    assert world.captures[cid].status == SUCCEEDED
+    assert world.captures[cid].error is None
+
+
+def test_attempt_limit_on_a_capture_that_was_never_claimed_in_time():
+    """attemptCount at the limit but still PENDING (a record reset by hand): there is
+    no lease and no token, and the capture can be failed."""
+    world = InMemoryWorld()
+    svc, clock = make_service(world, max_attempts=3)
+    cid = attempt_limit_capture(world, clock, lease=None, token=None, status=PENDING)
+    outcome = svc.handle(
+        message_body(cid, ALICE, make_samples(rectangle(0, 0, 100, 100)))
+    )
+    assert outcome.delete and outcome.reason == "attempt_limit"
+    assert world.captures[cid].status == ports.FAILED
 
 
 # --- rejections --------------------------------------------------------------------------
@@ -315,6 +492,37 @@ def test_unreadable_route_with_a_matching_record_marks_it_failed():
             "route": {"encoding": "gzip+base64", "data": "!!!"},
         }
     )
+    outcome = svc.handle(body)
+    assert outcome.delete and outcome.reason == "unreadable_failed"
+    assert world.captures[cid].status == ports.FAILED
+
+
+def test_unreadable_route_never_fails_a_capture_another_worker_holds():
+    world = InMemoryWorld()
+    svc, clock = make_service(world)
+    cid = capture_id(1)
+    world.add_capture(
+        cid,
+        ALICE,
+        status=PROCESSING,
+        attempt_count=1,
+        lease_expires_at=(clock.now + timedelta(seconds=30)).timestamp(),
+        token="other",
+    )
+    body = json.dumps(
+        {
+            "schemaVersion": 1,
+            "captureId": cid,
+            "playerId": ALICE,
+            "route": {"encoding": "gzip+base64", "data": "!!!"},
+        }
+    )
+    outcome = svc.handle(body)
+    assert not outcome.delete and outcome.reason == "lease_held"
+    assert world.captures[cid].status == PROCESSING
+    assert world.captures[cid].error is None and world.writes_made == 0
+    # once the lease is over, the next delivery may fail it
+    clock.now += timedelta(seconds=31)
     outcome = svc.handle(body)
     assert outcome.delete and outcome.reason == "unreadable_failed"
     assert world.captures[cid].status == ports.FAILED

@@ -2,7 +2,7 @@
 
 **Status:** MVP contract — core decisions confirmed by the technical lead; integration with the map client still to be verified  
 **Scope:** Initial HTTP API for ConquestRunner  
-**Last updated:** 2026-12-07 (no rate limiting in the first MVP: sections 4.2, 4.5, 4.6, 6.2 and 10.2; earlier on 2026-12-03: territory and player endpoints, polling guidance and the new rejection codes agreed by the coordinator: sections 5A, 6.2 and 10.1b)
+**Last updated:** 2026-12-09 (capture history, leaderboard and `distanceM`/`durationS` in the result: sections 3, 5.5, 5B and 10.1c; earlier on 2026-12-07: no rate limiting in the first MVP: sections 4.2, 4.5, 4.6, 6.2 and 10.2; earlier on 2026-12-03: territory and player endpoints, polling guidance and the new rejection codes agreed by the coordinator: sections 5A, 6.2 and 10.1b)
 
 ---
 
@@ -42,6 +42,8 @@ This is the contract for implementation. Sections marked **Decided** were confir
 |---|---|---|---|
 | `POST` | `/api/v1/captures` | Submit a route for capture processing | Required |
 | `GET` | `/api/v1/captures/{captureId}` | Retrieve capture status and result | Required |
+| `GET` | `/api/v1/captures` | The caller's capture history, newest first, with an opaque cursor (section 5B.1; decided 2026-12-09, not deployed) | Required |
+| `GET` | `/api/v1/leaderboard` | Anonymous ranking by current net owned area (section 5B.2; decided 2026-12-09, not deployed) | Required |
 | `GET` | `/api/v1/territories` | Current territory ownership as GeoJSON (section 5A.2; agreed 2026-12-03, not deployed) | Required |
 | `GET` | `/api/v1/players/me` | The caller's current net owned area (section 5A.1; agreed 2026-12-03, not deployed) | Required |
 | `GET` | `/api/v1/health` | Basic service health check | None in the current implementation (to be confirmed) |
@@ -366,7 +368,9 @@ Content-Type: application/json
   "updatedAt": "2026-10-23T01:00:40Z",
   "result": {
     "capturedAreaM2": 1250.5,
-    "totalOwnedAreaM2": 8500.0
+    "totalOwnedAreaM2": 8500.0,
+    "distanceM": 1432.7,
+    "durationS": 912.0
   }
 }
 ```
@@ -375,6 +379,10 @@ Definitions:
 
 - `capturedAreaM2`: net newly gained area resulting from this capture.
 - `totalOwnedAreaM2`: the player's current total owned area after the capture.
+- `distanceM`: the length of the validated route in metres, measured by the server from the accepted samples (decided 2026-12-09).
+- `durationS`: the time from the first to the last accepted sample, in seconds (decided 2026-12-09).
+
+`distanceM` and `durationS` are written for **every** successful capture, including one that gains no land (`capturedAreaM2: 0`). A `REJECTED` or `FAILED` capture has no `result`, so it has neither. A capture that succeeded before this change has neither, so a client must not assume they exist.
 
 Score is based on current net owned area, not cumulative historical captured area.
 
@@ -508,6 +516,91 @@ Optional query parameter: `bbox=minLon,minLat,maxLon,maxLat` (WGS84 decimal degr
 2. `playerId` is **omitted** from `GET /api/v1/players/me`.
 3. A loop that gains no land returns `SUCCEEDED` with `capturedAreaM2: 0`.
 4. **Still open:** the size cap and the geometry simplification tolerance (to be set from tests). `TERRITORY_LIMIT_EXCEEDED` is still a proposed code.
+
+---
+
+## 5B. Capture History and Leaderboard
+
+**Status: decided by the technical lead (2026-12-09). Implemented in the API code (`backend/api/list_query.py`, `capture_service.py`, `leaderboard_api.py`, `leaderboard_repository.py`) and tested with fakes and on moto; not deployed. The two API Gateway routes are added to `infrastructure/template.yaml` by the technical lead (exact event definitions: `docs/INFRASTRUCTURE_REQUIREMENTS.md` section 4).** Nothing here has run on real AWS.
+
+Both endpoints require the same Cognito JWT as the other endpoints. The caller is identified only from the token. Both only read; neither returns GPS data.
+
+### 5B.1 Capture History
+
+`GET /api/v1/captures?limit=20&cursor=<nextCursor>`
+
+(`POST /api/v1/captures` and `GET /api/v1/captures/{captureId}` are unchanged.)
+
+```json
+{
+  "captures": [
+    {
+      "captureId": "capture_0123456789abcdef0123456789abcdef",
+      "status": "SUCCEEDED",
+      "createdAt": "2026-12-06T10:00:00Z",
+      "updatedAt": "2026-12-06T10:00:07Z",
+      "result": {
+        "capturedAreaM2": 1200.5,
+        "totalOwnedAreaM2": 3400.0,
+        "distanceM": 812.4,
+        "durationS": 640.0
+      }
+    }
+  ],
+  "nextCursor": "eyJ2IjoxLCJ0IjoiMjAyNi0xMi0wNlQxMDowMDowMFoiLCJjIjoiY2FwdHVyZV8wMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9"
+}
+```
+
+- Only the caller's own captures. Each entry has **exactly** the fields of `GET /api/v1/captures/{captureId}` (section 5): `result` only for `SUCCEEDED`, `error` only for `REJECTED` and `FAILED`. A `REJECTED` or `FAILED` capture has no `result`, so it has no `distanceM` or `durationS`; the client must handle that.
+- Listed statuses: `SUCCEEDED`, `REJECTED`, `FAILED`, `PENDING`, `PROCESSING`. `RECEIVED` is **hidden** (as in section 5.8), so a run that was never accepted into the queue does not appear.
+- Order: newest first, by `createdAt` and then `captureId`, both descending. Times are compared as times, not as text.
+- `limit`: a whole number from 1 to 50, default 20.
+- `cursor`: **opaque**. The client sends back the `nextCursor` of the previous page and nothing else, and must not parse it. It encodes both the `createdAt` and the `captureId` of the last entry, so two captures with the same `createdAt` are neither skipped nor repeated between pages. It is not signed: a changed cursor can only move where the caller's **own** list starts. Missing means "from the newest".
+- `nextCursor` is `null` on the last page. A page that ends exactly at the last capture also has `nextCursor: null`.
+- A capture created while the client pages is not inserted into the pages that follow (the pages go on from the cursor). A new capture appears when the client reads the first page again.
+- A malformed `limit` or `cursor` (including a cursor this API did not produce) is `400 INVALID_REQUEST`.
+- Items that were `SUCCEEDED` before 2026-12-09 have no `distanceM` and `durationS`.
+- There is no title: the app builds one from `createdAt`.
+
+### 5B.2 Leaderboard
+
+`GET /api/v1/leaderboard?limit=20&offset=0`
+
+```json
+{
+  "generatedAt": "2026-12-07T05:00:00Z",
+  "total": 37,
+  "players": [
+    {
+      "rank": 1,
+      "id": "3f9c2a7e5b1d4c0e8a6f90d2b7c41e55",
+      "isMine": false,
+      "colorIndex": 3,
+      "areaM2": 12345.6,
+      "updatedAt": "2026-12-06T10:00:00Z"
+    }
+  ],
+  "me": { "rank": 5, "areaM2": 800.0 }
+}
+```
+
+- **Identity is anonymous** (option A, decided 2026-12-09). A player has a `rank`, a `colorIndex`, an opaque public `id` and an `areaM2`. `isMine` is `true` for the caller: the app shows **"You"** for it (the API sends no label). There is no name, `displayName` or profile in the MVP, and none of these is ever returned: the Cognito `sub`, an email address, `ownerId`, `playerId`.
+- `id` is the same random public id as `Feature.id` and `properties.id` in `GET /api/v1/territories` (section 5A.4), so a row can be linked to the polygon on the map. It is stable and not derived from the Cognito `sub`. It is a 32-character string; the app may show a short form (for example its first 6 characters) as a label.
+- Ranking: **current net owned area** (`areaM2`, the same value as `currentAreaM2` in `GET /api/v1/players/me`), largest first. The comparison uses the value shown (2 decimals). A tie goes to the player who reached that area first (the **older** `updatedAt`), then to the smaller `id`. Ranks are consecutive (1, 2, 3, ...), also when two areas are equal.
+- Players who own no land are not ranked. `total` is the number of ranked players. `me` is `null` for a caller who owns nothing, and otherwise shows the caller's rank and area **even when the caller is outside the requested page**.
+- `limit`: 1 to 50, default 20. `offset`: 0 or more (a whole number), default 0. The page is cut after sorting. An `offset` past the end gives an empty `players` list, not an error. A malformed value is `400 INVALID_REQUEST`.
+- `colorIndex` is an integer from 0 to 11 and is **not** unique (as in 5A.2). `updatedAt` is when the player's territory last changed.
+
+### 5B.3 Errors
+
+`401` (missing or invalid token, returned by API Gateway; the Lambda also answers `401 UNAUTHORIZED` if the claim is missing), `400 INVALID_REQUEST` (malformed `limit`, `offset` or `cursor`), `500`/`503` `INTERNAL_ERROR` (storage unavailable or a stored item that cannot be read). No new error code is added.
+
+### 5B.4 Limitations (MVP)
+
+- **Both endpoints use a DynamoDB `Scan`.** There is no index. A Scan reads **every item of the table** (all captures and all territories, in pages of up to 1 MB), applies the filter afterwards and is billed for what it reads. The history filters on `playerId` and the leaderboard on territory items with land, but neither reads less because of the filter. The reads are strongly consistent, so a capture that just finished is visible at once.
+- This is acceptable for the MVP and demo data only. Both the cost and the latency grow with the size of the whole table, not with the size of the answer, and the Lambda sorts the result in memory. The real fix, after the MVP, is an index on `playerId` and `createdAt` for the history and a maintained ranking (an index on a score, or a stored leaderboard item) for the leaderboard. Neither is measured on real AWS.
+- Nothing deletes capture items yet (section 10.2, item 2), so the history scan grows with every capture ever made.
+- The API role needs `dynamodb:Scan` (it already has it for `GET /api/v1/territories`). No new IAM action and no new environment variable.
 
 ---
 
@@ -716,6 +809,16 @@ The frontend is responsible for:
 - EPSG:6673 for the MVP, with the CRS definition documented and the Kobe area-error test kept (`backend/worker/tests/test_crs.py`).
 - The supported area is a rectangle that approximates Kobe (134.85-135.45 E, 34.50-35.05 N). It is **not** the exact municipal boundary and must not be described as such. It stays for the MVP; an official boundary polygon is deferred until after the AWS integration (the data source and its licence are chosen then, together with the map member).
 - Loop closure is 50 m (`docs/GAME_RULES.md` section 3 was updated from 30 m).
+
+### 10.1c Decided 2026-12-09 (technical lead)
+
+- Leaderboard identity is **anonymous** (option A): rank, colour, short opaque public id and "You" for the caller. No Cognito `sub`, email, `ownerId` or `playerId`, and no `displayName` or profile in the MVP.
+- Successful capture results carry `distanceM` and `durationS` (both the normal and the no-change success). Rejected captures omit them.
+- `GET /api/v1/leaderboard` and `GET /api/v1/captures` are approved with the paths, response shapes, ranking rule (current net owned area, ties by the older `updatedAt`, then `id`) and limits (1 to 50, default 20) of section 5B.
+- History paging uses an **opaque cursor that encodes both `createdAt` and `captureId`**, not `createdAt` alone.
+- The history lists `SUCCEEDED`, `REJECTED`, `FAILED`, `PENDING` and `PROCESSING` and hides `RECEIVED`.
+- Scan-based reads are acceptable for the MVP and demo data; the limitation is documented in section 5B.4.
+- The technical lead adds the two API Gateway events to `infrastructure/template.yaml` during full-stack integration.
 
 ### 10.2 Still required
 

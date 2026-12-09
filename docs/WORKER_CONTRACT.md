@@ -15,6 +15,12 @@ Every statement carries one label:
 | **[PROPOSAL]** | Suggested worker behavior. It is not implemented and the team may change it |
 | **[OPEN]** | A decision nobody has made yet. This document does not make it |
 
+**Update 2026-12-09 (lead's review of the worker):** a finish **always needs the attempt token of the
+claim**. The old "operation F without a token" could mark a `PROCESSING` capture `FAILED` while another
+worker still held a valid lease. It is replaced by an operation that is refused while a live lease exists
+(operation F below, sections 6 and 7.3). The `result` of a success now also carries `distanceM` and
+`durationS` (section 3.1).
+
 **Changes from the first draft:** the processing lease is now a numeric attribute instead of a
 comparison of `updatedAt` strings; an attempt token is part of the proposal; the final status and the
 `result`/`error` are written in one conditional write; section 2 and 3 now follow the code exactly; the
@@ -101,7 +107,7 @@ Table: one item per capture. Keys: `PK = "CAPTURE#<captureId>"` (String), `SK = 
 | `status` | S | API, then worker | One of `RECEIVED`, `PENDING`, `PROCESSING`, `SUCCEEDED`, `REJECTED`, `FAILED`. The API does **not** validate the value when it reads, so the worker must write only these six |
 | `createdAt` | S | API | ISO 8601 UTC. Never change it |
 | `updatedAt` | S | API, then worker | ISO 8601 with a time zone. Change it on every write |
-| `result` | M | worker | Optional. Shape **[OPEN]** |
+| `result` | M | worker | Optional. Written with `SUCCEEDED`: `capturedAreaM2`, `totalOwnedAreaM2`, `distanceM` (metres, of the validated route) and `durationS` (seconds, first to last accepted sample), all numbers, both new ones also when no land is gained. See `docs/API_CONTRACT.md` section 5.5 |
 | `error` | M | worker | Optional. Shape **[OPEN]** |
 
 The record never contains GPS data, and the worker must not add any.
@@ -212,13 +218,23 @@ ConditionExpression: #s = :processing AND attemptToken = :token
 
 **E. Finish with `FAILED` by the worker that holds the token:** the same as D with `:failed`.
 
-**F. Finish with `FAILED` without a token** (a DLQ handler or sweeper, or the attempt limit in section 7):
+**F. Finish with `FAILED` without owning the claim** (the attempt limit in section 7.3, or an unreadable
+message in section 7.2). There is **no** variant without a condition on the lease: the write is refused while
+another worker holds a live lease, and it is tied to the token that was read:
 
 ```
 UpdateExpression:    SET #s = :failed, error = :error, updatedAt = :now
                      REMOVE leaseExpiresAt
 ConditionExpression: #s IN (:received, :pending, :processing)
+                     AND (attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt < :nowEpoch)
+                     AND attemptToken = :observedToken            -- the token read just before
+                         (or attribute_not_exists(attemptToken) when the capture was never claimed)
 ```
+
+If the condition fails (a live lease, a newer claim, or a final status in the meantime), nothing is written and
+the message is kept: its next delivery sees the new state. A DLQ handler or sweeper that is built later must use
+the same condition. `DynamoDbWorldStore.finish_capture()` no longer accepts a missing token (it raises before
+any call); `DynamoDbWorldStore.fail_unclaimed()` is operation F.
 
 Status and `result`/`error` are always written **in the same call**. Otherwise a client could see
 `SUCCEEDED` before the `result` exists (the API then returns no `result` at all).
@@ -259,6 +275,8 @@ up later and overwrite the result of the worker that took over.
 1. A claim sets `leaseExpiresAt = now + L`. While it is in the future, only the holder works on the capture.
 2. A later delivery that finds an expired lease reclaims the capture (operation A) with a **new** token.
 3. A delivery that finds a valid lease changes nothing and keeps the message.
+4. Nothing ends a capture without the token of the claim, except operation F, which needs the lease to be
+   over (section 4.2). The attempt limit therefore cannot override a worker that is still running.
 
 **Attempt token (stale-worker protection).** Every claim writes a new random `attemptToken`, and every
 later write (extend, success, rejected, failed with token) requires the token to match.
@@ -294,13 +312,17 @@ least 6 times `T` for Lambda event sources. Example only, not a decision: `T` = 
 
 The API never produces these, so this is defensive. If the body is not JSON, `route.encoding` is unknown, the
 base64 or gzip is invalid, the route JSON is invalid, or `schemaVersion` is not `1`: if `captureId` and
-`playerId` can be read and the record matches, write `FAILED` (operation F) and delete the message.
+`playerId` can be read and the record matches, write `FAILED` (operation F, with the same lease condition as
+in 7.3; if it is refused the message is kept) and delete the message.
 Otherwise keep the message so it ends in the DLQ. The exact `error` content is **[OPEN]**.
 
 ### 7.3 Attempt limit [PROPOSAL]
 
 The claim increases `attemptCount`. Before claiming, if the stored `attemptCount` is already at or above
 `MAX_ATTEMPTS`, the worker writes `FAILED` (operation F) and deletes the message instead of processing again.
+Operation F is **conditional on ownership** (section 4.2): it is refused while another worker holds a live
+lease, and it uses the attempt token it just read. In that case the worker keeps the message (`lease_held`)
+and the capture is failed on a later delivery, after the lease has run out.
 This ends a capture that keeps crashing the worker. For it to work, `MAX_ATTEMPTS` must be **lower** than the
 queue's `maxReceiveCount`, so the worker sees the message before SQS sends it to the DLQ. Both numbers are
 **[OPEN]**.
@@ -383,7 +405,8 @@ them through.
 6. A stale worker finishes after a reclaim; its write is refused and nothing is overwritten.
 7. A permanent route problem writes `REJECTED` with `error`, and the message is deleted.
 8. A temporary DynamoDB error keeps the message and writes nothing.
-9. The attempt limit writes `FAILED`.
+9. The attempt limit writes `FAILED` when the lease is over, and is refused (message kept, nothing written)
+   while another worker holds a live lease or has claimed the capture since it was read.
 10. An unreadable message and a missing record.
 11. `result` and `error` are written as Maps without Sets or Binary values.
 12. The API's `mark_pending` arriving after the claim leaves the status untouched (this already holds in the
